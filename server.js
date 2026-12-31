@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { parseLines } = require('./lib/parse');
-const { fetchArrivals, SOURCE_URL } = require('./lib/scraper');
+const { fetchArrivals, diagnose, SOURCE_URL } = require('./lib/scraper');
 
 const PORT = Number(process.env.PORT || 3000);
 const PIN = String(process.env.DASHBOARD_PIN || '');
@@ -54,7 +54,7 @@ async function poll(force = false) {
   if (!pending.length && !force) return;
   polling = true;
   try {
-    const { todayFound, flights } = await fetchArrivals();
+    const { todayFound, flights, via, insecure } = await fetchArrivals();
     const now = new Date().toISOString();
     for (const f of db.flights) {
       if (isDone(f)) continue;
@@ -68,7 +68,8 @@ async function poll(force = false) {
         f.live = { status: 'not_found', statusText: 'Not on today\u2019s list', checkedAt: now, changedAt: prev?.changedAt || now };
       }
     }
-    db.lastPoll = { at: now, ok: true, todayFound, onPage: flights.size };
+    db.lastPoll = { at: now, ok: true, todayFound, onPage: flights.size, via, insecure };
+    console.log(`poll ok: ${flights.size} flights on page (via ${via})`);
   } catch (e) {
     db.lastPoll = { at: new Date().toISOString(), ok: false, error: String(e.message || e) };
     console.error('poll failed:', e.message);
@@ -149,6 +150,10 @@ app.post('/api/clear', (req, res) => {
   db.flights = mode === 'arrived' ? db.flights.filter((f) => !isDone(f)) : [];
   save();
   res.json(state());
+});
+
+app.get('/api/diagnose', async (req, res) => {
+  try { res.json(await diagnose()); } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
 });
 
 app.post('/api/refresh', async (req, res) => {

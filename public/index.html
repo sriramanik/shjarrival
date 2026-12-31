@@ -142,6 +142,14 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .nowrow td{padding:4px 12px!important;border-left:0!important;background:rgba(196,0,58,.12);color:var(--accent);font-weight:700;font-size:12px;text-align:center;border-top:2px solid var(--accent)}
 @media (max-width:700px){.hide-s{display:none}.ltab .eta small{display:none}.ltab .cdc{white-space:normal;font-size:13px}.lpill{font-size:11px;padding:2px 5px}.ltab td,.ltab th{padding:8px 7px}.ltab .eta{font-size:14px}}
 
+.errbanner{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--bad-bg);border:1px solid rgba(248,81,73,.5);color:var(--text);border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+.errbanner b{color:var(--bad)}
+.errbanner span{color:var(--muted);word-break:break-word}
+.dstep{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.dstep .ic{width:20px;font-weight:700}.dstep.ok .ic{color:var(--arr)}.dstep.bad .ic{color:var(--bad)}
+.dstep .dd{color:var(--muted);font-size:13px;word-break:break-word;margin-top:2px}
+.dverdict{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--panel2);font-size:14px}
+
 .empty{text-align:center;padding:60px 20px;color:var(--muted);border:1px dashed var(--line);border-radius:16px}
 .empty h2{color:var(--text);font-size:18px;margin:0 0 6px}
 
@@ -188,6 +196,7 @@ main{max-width:1100px;margin:0 auto;padding:16px}
     </div>
   </header>
   <main>
+    <div class="errbanner hidden" id="errbanner"><div><b>Can't read the Sharjah Airport page.</b> <span id="errtext"></span></div><button class="btn small" id="diagBtn">Diagnose</button></div>
     <div class="chips" id="chips"></div>
     <div class="tools" id="tools">
       <div class="seg" id="viewSeg"><button data-v="cards">▦ Cards</button><button data-v="list">☰ List</button></div>
@@ -199,6 +208,14 @@ main{max-width:1100px;margin:0 auto;padding:16px}
     <div class="refresh" id="refreshNote"></div>
   </main>
 </section>
+
+<div class="modal hidden" id="diagModal">
+  <div class="sheet">
+    <h3>Connection diagnostics</h3>
+    <div class="body" id="diagBody">Running…</div>
+    <div class="foot"><button class="btn" id="diagCopy">Copy result</button><button class="btn" id="diagAgain">Run again</button><button class="btn primary" id="diagClose">Close</button></div>
+  </div>
+</div>
 
 <div class="modal hidden" id="modal">
   <div class="sheet">
@@ -282,7 +299,7 @@ function view(f) {
   else if (st === 'cancelled') { label = 'Cancelled'; }
   else if (st === 'diverted') { label = 'Diverted'; }
   else if (st === 'not_found') { label = 'Not on airport list'; }
-  else { label = 'Checking…'; }
+  else { label = S.lastPoll && !S.lastPoll.ok ? 'No data — check failing' : 'Checking…'; }
   const best = time || f.sta;
   const delta = time ? wrap(toMin(time) - toMin(f.sta)) : null;
   return { st, time, label, best, delta };
@@ -361,7 +378,7 @@ function render() {
       else { pill = `${dur(v.delta)} EARLY`; pc = v.delta < -15 ? 'early big-early' : 'early'; }
     } else if (v.st === 'cancelled' || v.st === 'diverted') { pill = v.st.toUpperCase(); pc = 'late'; }
     const tl = v.st === 'arrived' ? 'ATA' : v.st === 'estimated' ? 'ETA' : v.st === 'scheduled' ? 'SCHED' : '';
-    const short = { arrived: 'Arrived', estimated: 'Estimated', scheduled: 'Scheduled', cancelled: 'Cancelled', diverted: 'Diverted', not_found: 'Not found', pending: 'Checking…' }[v.st] || v.st;
+    const short = { arrived: 'Arrived', estimated: 'Estimated', scheduled: 'Scheduled', cancelled: 'Cancelled', diverted: 'Diverted', not_found: 'Not found', pending: S.lastPoll && !S.lastPoll.ok ? 'No data' : 'Checking…' }[v.st] || v.st;
     const flash = !firstLoad && prevStatus[f.id] && prevStatus[f.id] !== L.statusText ? 'flash' : '';
     return `<tr class="s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${flash}">
       <td><b class="mono">${f.display}</b></td>
@@ -404,7 +421,8 @@ function renderPoll() {
   el.className = 'poll';
   if (S.polling) { el.querySelector('span').textContent = 'Checking airport site…'; return; }
   if (!p) { el.querySelector('span').textContent = `Checks every ${S.pollMinutes} min`; return; }
-  if (!p.ok) { el.classList.add('err'); el.querySelector('span').textContent = `Last check failed ${ago(p.at)}: ${p.error}`; return; }
+  $('#errbanner').classList.toggle('hidden', p.ok);
+  if (!p.ok) { $('#errtext').textContent = p.error; el.classList.add('err'); el.querySelector('span').textContent = `Airport check failed ${ago(p.at)}`; return; }
   if (!p.todayFound) el.classList.add('warn');
   const pending = S.flights.some(f => !['arrived', 'cancelled', 'diverted'].includes(f.live?.status));
   el.querySelector('span').textContent = `Airport checked ${ago(p.at)}${pending ? '' : ' · all arrived, paused'}${p.todayFound ? '' : ' · Today tab not found'}`;
@@ -466,6 +484,31 @@ $('#refreshBtn').onclick = async () => {
   catch (e) { if (e.message !== 'auth') toast(e.message); }
   b.disabled = false; b.textContent = '↻ Refresh';
 };
+let diagText = '';
+function verdict(d) {
+  const ok = (n) => d.steps.find(x => x.name.startsWith(n))?.ok;
+  if (!ok('DNS')) return 'DNS inside the container is not working. In Coolify you can try setting the server\'s DNS (e.g. 1.1.1.1 / 8.8.8.8) or restarting Docker on the VPS.';
+  if (!ok('Public internet')) return 'The container has no internet access at all. Check the VPS firewall / Docker networking.';
+  if (ok('Parse Today')) return 'Everything works now. The dashboard will pick up data on its next check (or press Refresh).';
+  if (!ok('Airport page (normal)') && !ok('Airport page (IPv4') && ok('Airport page (cert')) return 'The airport site\'s SSL certificate chain is incomplete for Node. The app now falls back automatically — press Refresh.';
+  if (!ok('Airport page (normal)') && ok('Airport page (IPv4')) return 'IPv6 is broken on the VPS; the app now falls back to IPv4 automatically — press Refresh.';
+  if (!ok('Airport page (normal)') && !ok('Airport page (IPv4') && !ok('Airport page (cert')) return `Internet works but the airport site does not answer your VPS (IP ${d.serverIp || 'unknown'}). The site is most likely blocking your VPS IP or its country. Send me this result and we can route the requests another way.`;
+  return 'The page loads but no flights could be read from it — send me the result and I\'ll adjust the scraper.';
+}
+async function runDiag() {
+  $('#diagModal').classList.remove('hidden'); $('#diagBody').textContent = 'Running checks from your server… (up to ~2 minutes)';
+  try {
+    const d = await api('/api/diagnose');
+    diagText = JSON.stringify(d, null, 2);
+    $('#diagBody').innerHTML = `<div class="hint">Server public IP: <b>${d.serverIp || 'unknown'}</b></div>` +
+      d.steps.map(x => `<div class="dstep ${x.ok ? 'ok' : 'bad'}"><div class="ic">${x.ok ? '✓' : '✗'}</div><div><div>${x.name} <span class="hint">${x.ms} ms</span></div><div class="dd">${String(x.detail).replace(/</g, '&lt;')}</div></div></div>`).join('') +
+      `<div class="dverdict"><b>What this means:</b> ${verdict(d)}</div>`;
+  } catch (e) { $('#diagBody').textContent = 'Diagnostics failed: ' + e.message; }
+}
+$('#diagBtn').onclick = runDiag;
+$('#diagAgain').onclick = runDiag;
+$('#diagClose').onclick = () => $('#diagModal').classList.add('hidden');
+$('#diagCopy').onclick = () => { navigator.clipboard?.writeText(diagText); toast('Copied'); };
 $('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); showLogin(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePaste(); });
 
