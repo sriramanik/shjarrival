@@ -1,0 +1,20 @@
+{
+  "name": "shj-arrivals",
+  "version": "1.0.0",
+  "description": "Sharjah Airport arrivals tracker",
+  "main": "server.js",
+  "directories": {
+    "lib": "lib"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "express": "^4.22.3"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "private": true
+}

@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<title>SHJ Arrivals</title>
+<style>
+:root{
+  --bg:#0d1117;--panel:#161b22;--panel2:#1c232c;--line:#2a323d;--text:#e6edf3;--muted:#8b97a5;
+  --arr:#3fb950;--arr-bg:rgba(63,185,80,.12);--est:#39c5cf;--est-bg:rgba(57,197,207,.12);
+  --sch:#e3a13b;--sch-bg:rgba(227,161,59,.12);--bad:#f85149;--bad-bg:rgba(248,81,73,.12);--nf:#8b97a5;--nf-bg:rgba(139,151,165,.12);
+  --accent:#c4003a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+.hidden{display:none!important}
+.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+
+/* login */
+#login{min-height:100vh;display:grid;place-items:center;padding:24px}
+.pinbox{width:300px;text-align:center}
+.pinbox h1{font-size:20px;margin:0 0 4px}
+.pinbox p{color:var(--muted);margin:0 0 24px;font-size:14px}
+.dots{display:flex;gap:12px;justify-content:center;margin-bottom:10px;min-height:16px}
+.dots span{width:14px;height:14px;border-radius:50%;border:2px solid var(--muted)}
+.dots span.on{background:var(--text);border-color:var(--text)}
+.pinerr{color:var(--bad);min-height:20px;font-size:13px;margin-bottom:12px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.pad button{height:64px;border-radius:14px;border:1px solid var(--line);background:var(--panel);font-size:22px}
+.pad button:active{background:var(--panel2)}
+.pad .go{background:var(--accent);border-color:var(--accent);font-size:16px;font-weight:600}
+.shake{animation:sh .35s}
+@keyframes sh{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+
+/* app */
+header{position:sticky;top:0;z-index:5;background:rgba(13,17,23,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{max-width:1100px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px}
+.brand i{width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block}
+.clock{font-size:22px;font-weight:600}
+.clock small{font-size:12px;color:var(--muted);font-weight:400;margin-left:4px}
+.poll span b{color:var(--text);font-weight:600}
+.poll{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.poll > b{width:8px;height:8px;border-radius:50%;background:var(--arr)}
+.poll.err > b{background:var(--bad)} .poll.warn > b{background:var(--sch)}
+.spacer{flex:1}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 12px;font-size:14px;white-space:nowrap}
+.btn:hover{background:var(--panel2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);font-weight:600}
+.btn.small{padding:5px 9px;font-size:12px}
+main{max-width:1100px;margin:0 auto;padding:16px}
+
+.chips{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.chip{flex:1;min-width:130px;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:10px 14px;text-align:left}
+.chip .n{font-size:26px;font-weight:700;line-height:1.1}
+.chip .l{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.chip.on{outline:2px solid var(--text);outline-offset:-1px}
+.chip.c-arrived .n{color:var(--arr)} .chip.c-estimated .n{color:var(--est)} .chip.c-scheduled .n{color:var(--sch)} .chip.c-not_found .n{color:var(--nf)}
+.tools{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.tools input{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--text);font:inherit}
+.sect{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin:20px 2px 8px}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--nf);border-radius:14px;padding:14px 16px;position:relative}
+.card.s-arrived{border-left-color:var(--arr)} .card.s-estimated{border-left-color:var(--est)}
+.card.s-scheduled{border-left-color:var(--sch)} .card.s-cancelled,.card.s-diverted{border-left-color:var(--bad)}
+.card.s-arrived{opacity:.82}
+.card.flash{animation:fl 2.4s}
+@keyframes fl{0%,40%{box-shadow:0 0 0 3px rgba(255,255,255,.35)}100%{box-shadow:none}}
+.top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.fno{font-size:22px;font-weight:700;letter-spacing:.02em}
+.reg{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--muted)}
+.route{color:var(--muted);font-size:14px}
+.del{position:absolute;top:10px;right:10px;border:0;background:none;color:var(--muted);font-size:18px;opacity:.5;padding:4px 8px}
+.del:hover{opacity:1;color:var(--bad)}
+.main{display:flex;align-items:flex-end;justify-content:space-between;margin-top:10px;gap:10px}
+.badge{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:6px;background:var(--nf-bg);color:var(--nf)}
+.s-arrived .badge{background:var(--arr-bg);color:var(--arr)} .s-estimated .badge{background:var(--est-bg);color:var(--est)}
+.s-scheduled .badge{background:var(--sch-bg);color:var(--sch)} .s-cancelled .badge,.s-diverted .badge{background:var(--bad-bg);color:var(--bad)}
+.big{font-size:38px;font-weight:700;line-height:1}
+.s-arrived .big{color:var(--arr)} .s-estimated .big{color:var(--est)} .s-scheduled .big{color:var(--sch)}
+.cd{font-size:14px;color:var(--text);text-align:right}
+.cd.over{color:var(--bad)}
+.meta{display:flex;gap:16px;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px;color:var(--muted);flex-wrap:wrap}
+.meta b{color:var(--text);font-weight:600}
+.dl{font-weight:700} .dl.late{color:var(--bad)} .dl.early{color:var(--arr)} .dl.ok{color:var(--text)}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+
+.cmp{display:flex;align-items:stretch;gap:8px;margin-top:12px}
+.cbox{flex:1;border-radius:10px;padding:8px 10px;background:var(--panel2);border:1px solid var(--line)}
+.cbox .cl{font-size:11px;letter-spacing:.1em;color:var(--muted);font-weight:700}
+.cbox .cv{font-size:30px;font-weight:700;line-height:1.1}
+.cbox.sta .cv{color:var(--muted)}
+.s-arrived .cbox.eta .cv{color:var(--arr)} .s-estimated .cbox.eta .cv{color:var(--est)} .s-scheduled .cbox.eta .cv{color:var(--sch)}
+.s-arrived .cbox.eta{border-color:rgba(63,185,80,.4)} .s-estimated .cbox.eta{border-color:rgba(57,197,207,.4)} .s-scheduled .cbox.eta{border-color:rgba(227,161,59,.4)}
+.arrow{align-self:center;color:var(--muted);font-size:20px}
+.pill{margin-top:10px;text-align:center;font-weight:800;font-size:17px;letter-spacing:.06em;padding:8px;border-radius:10px;background:var(--nf-bg);color:var(--nf)}
+.pill.ok{background:rgba(230,237,243,.08);color:var(--text)}
+.pill.late{background:var(--bad-bg);color:var(--bad);border:1px solid rgba(248,81,73,.5)}
+.pill.early{background:var(--arr-bg);color:var(--arr);border:1px solid rgba(63,185,80,.5)}
+.pill.big-late{background:var(--bad);color:#fff;animation:pulse 1.6s infinite}
+.pill.big-early{background:var(--arr);color:#06210c}
+.s-arrived .pill{animation:none}
+.card.alert{box-shadow:0 0 0 2px var(--bad),0 0 24px rgba(248,81,73,.25)}
+.card.alert-early{box-shadow:0 0 0 2px var(--arr),0 0 24px rgba(63,185,80,.2)}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(248,81,73,.6)}50%{box-shadow:0 0 0 8px rgba(248,81,73,0)}}
+.main{margin-top:8px;align-items:center}
+.nowline{display:flex;align-items:center;gap:10px;margin:22px 0 4px;color:var(--accent);font-weight:700;font-size:13px}
+.nowline:before,.nowline:after{content:"";flex:1;height:2px;background:var(--accent);opacity:.6}
+.refresh{font-size:12px;color:var(--muted);text-align:center;margin:26px 0 8px}
+.refresh b{color:var(--text)}
+.rbar{position:fixed;top:0;left:0;height:3px;background:var(--accent);z-index:10;transition:width 1s linear}
+
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;padding:8px 14px;font-size:14px;color:var(--muted)}
+.seg button.on{background:var(--panel2);color:var(--text);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
+.tbl{border:1px solid var(--line);border-radius:14px;overflow:auto;background:var(--panel)}
+.ltab{width:100%;border-collapse:collapse;font-size:14px}
+.ltab th{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel2);position:sticky;top:0}
+.ltab td{padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:middle}
+.ltab tr:last-child td{border-bottom:0}
+.ltab tr{border-left:4px solid transparent}
+.ltab td:first-child{border-left:4px solid var(--nf)}
+.ltab tr.s-arrived td:first-child{border-left-color:var(--arr)} .ltab tr.s-estimated td:first-child{border-left-color:var(--est)}
+.ltab tr.s-scheduled td:first-child{border-left-color:var(--sch)} .ltab tr.s-cancelled td:first-child,.ltab tr.s-diverted td:first-child{border-left-color:var(--bad)}
+.ltab tr.s-arrived{opacity:.75}
+.ltab tr.flash{animation:fl 2.4s}
+.ltab .badge{font-size:11px;padding:2px 6px}
+.ltab .dim{color:var(--muted)}
+.ltab .eta{font-weight:700;font-size:16px}
+.ltab .eta small{font-size:10px;color:var(--muted);font-weight:600;letter-spacing:.08em}
+.ltab tr.s-arrived .eta{color:var(--arr)} .ltab tr.s-estimated .eta{color:var(--est)} .ltab tr.s-scheduled .eta{color:var(--sch)}
+.lpill{display:inline-block;font-weight:800;font-size:12px;letter-spacing:.04em;padding:3px 8px;border-radius:6px;background:var(--nf-bg);color:var(--nf)}
+.lpill.ok{background:rgba(230,237,243,.08);color:var(--text)}
+.lpill.late{background:var(--bad-bg);color:var(--bad)} .lpill.early{background:var(--arr-bg);color:var(--arr)}
+.lpill.big-late{background:var(--bad);color:#fff;animation:pulse 1.6s infinite} .lpill.big-early{background:var(--arr);color:#06210c}
+.ltab tr.s-arrived .lpill{animation:none}
+.ltab .cdc .over{color:var(--bad)}
+.ltab .del{position:static;padding:0 6px}
+.nowrow td{padding:4px 12px!important;border-left:0!important;background:rgba(196,0,58,.12);color:var(--accent);font-weight:700;font-size:12px;text-align:center;border-top:2px solid var(--accent)}
+@media (max-width:700px){.hide-s{display:none}.ltab .eta small{display:none}.ltab .cdc{white-space:normal;font-size:13px}.lpill{font-size:11px;padding:2px 5px}.ltab td,.ltab th{padding:8px 7px}.ltab .eta{font-size:14px}}
+
+.empty{text-align:center;padding:60px 20px;color:var(--muted);border:1px dashed var(--line);border-radius:16px}
+.empty h2{color:var(--text);font-size:18px;margin:0 0 6px}
+
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:20;padding:16px}
+.sheet{background:var(--panel);border:1px solid var(--line);border-radius:16px;width:min(760px,100%);max-height:92vh;display:flex;flex-direction:column}
+.sheet h3{margin:0;padding:16px 18px;border-bottom:1px solid var(--line);font-size:16px}
+.sheet .body{padding:16px 18px;overflow:auto}
+.sheet textarea{width:100%;min-height:170px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.sheet .foot{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;align-items:center}
+.prev{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+.prev th{text-align:left;color:var(--muted);font-weight:500;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
+.prev td{padding:6px 8px;border-bottom:1px solid var(--line)}
+.hint{font-size:12px;color:var(--muted)}
+.errs{color:var(--sch);font-size:12px;margin-top:8px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:30;font-size:14px}
+@media (max-width:560px){.chip{min-width:0;flex:1 1 30%;padding:8px 10px}.chip .n{font-size:20px}.chip .l{font-size:10px}.tools .btn{flex:1}.clock{font-size:18px}.big{font-size:32px}.bar{gap:10px}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<section id="login" class="hidden">
+  <div class="pinbox" id="pinbox">
+    <h1>SHJ Arrivals</h1>
+    <p>Enter PIN</p>
+    <div class="dots" id="dots"></div>
+    <div class="pinerr" id="pinerr"></div>
+    <div class="pad" id="pad"></div>
+  </div>
+</section>
+
+<section id="app" class="hidden">
+  <div class="rbar" id="rbar"></div>
+  <header>
+    <div class="bar">
+      <div class="brand"><i></i>SHJ Arrivals</div>
+      <div class="clock mono" id="clock">--:--<small>UAE</small></div>
+      <div class="poll" id="poll"><b></b><span>Waiting for first check…</span></div>
+      <div class="poll" id="pageref"><span></span></div>
+      <div class="spacer"></div>
+      <button class="btn" id="refreshBtn" title="Check the airport site now">↻ Refresh</button>
+      <button class="btn primary" id="addBtn">+ Paste flights</button>
+      <button class="btn" id="logoutBtn" title="Log out">🔒</button>
+    </div>
+  </header>
+  <main>
+    <div class="chips" id="chips"></div>
+    <div class="tools" id="tools">
+      <div class="seg" id="viewSeg"><button data-v="cards">▦ Cards</button><button data-v="list">☰ List</button></div>
+      <input id="search" placeholder="Filter by flight, reg or station…" autocomplete="off">
+      <button class="btn small" id="clearArrived">Clear arrived</button>
+      <button class="btn small" id="clearAll">Clear all</button>
+    </div>
+    <div id="list"></div>
+    <div class="refresh" id="refreshNote"></div>
+  </main>
+</section>
+
+<div class="modal hidden" id="modal">
+  <div class="sheet">
+    <h3>Paste flights</h3>
+    <div class="body">
+      <textarea id="paste" placeholder="G9549	A6-AOC	KHI/SHJ	05:25	03:55	…&#10;G9663	A6-ARA	FCO/SHJ	05:35	05:35	…"></textarea>
+      <div class="hint">Paste straight from your sheet. Only lines starting with a flight number are read; the first time after the route is used as STA. Remark lines are ignored. Re-pasting a flight updates its STA.</div>
+      <div class="errs" id="perr"></div>
+      <table class="prev hidden" id="prev"><thead><tr><th>Flight</th><th>Reg</th><th>Route</th><th>STA</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="foot">
+      <span class="hint" id="pcount"></span>
+      <button class="btn" id="cancelPaste">Cancel</button>
+      <button class="btn primary" id="savePaste" disabled>Add flights</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let S = { flights: [], lastPoll: null, pollMinutes: 5 };
+let filter = 'all';
+let viewMode = (() => { try { return localStorage.getItem('shjView') || 'cards'; } catch { return 'cards'; } })();
+let prevStatus = {};
+let firstLoad = true;
+
+// ---------- time (UAE) ----------
+const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+function uaeNow() { const p = Object.fromEntries(fmt.formatToParts(new Date()).map(x => [x.type, x.value])); return { h: +p.hour % 24, m: +p.minute, s: +p.second, txt: `${p.hour}:${p.minute}:${p.second}` }; }
+const toMin = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const wrap = (d) => (d > 720 ? d - 1440 : d < -720 ? d + 1440 : d);
+const nowMin = () => { const n = uaeNow(); return n.h * 60 + n.m + n.s / 60; };
+const dur = (m) => { m = Math.round(Math.abs(m)); const h = Math.floor(m / 60); return h ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`; };
+function ago(iso) { if (!iso) return ''; const s = (Date.now() - new Date(iso)) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)}h ago`; }
+
+// ---------- api ----------
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  if (r.status === 401 && path !== '/api/login') { showLogin(); throw new Error('auth'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Error'), { status: r.status });
+  return j;
+}
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+
+// ---------- login ----------
+let pin = '';
+function buildPad() {
+  const keys = ['1','2','3','4','5','6','7','8','9','⌫','0','OK'];
+  $('#pad').innerHTML = keys.map(k => `<button data-k="${k}" class="${k === 'OK' ? 'go' : ''}">${k}</button>`).join('');
+  $('#pad').onclick = (e) => { const k = e.target.dataset.k; if (k) press(k); };
+  document.addEventListener('keydown', (e) => {
+    if ($('#login').classList.contains('hidden')) return;
+    if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('⌫'); else if (e.key === 'Enter') press('OK');
+  });
+}
+function drawDots() { const n = Math.max(4, pin.length); $('#dots').innerHTML = Array.from({ length: n }, (_, i) => `<span class="${i < pin.length ? 'on' : ''}"></span>`).join(''); }
+async function press(k) {
+  $('#pinerr').textContent = '';
+  if (k === '⌫') pin = pin.slice(0, -1);
+  else if (k === 'OK') return submitPin();
+  else if (pin.length < 8) pin += k;
+  drawDots();
+}
+async function submitPin() {
+  if (pin.length < 4) return;
+  try { await api('/api/login', { method: 'POST', body: { pin } }); pin = ''; drawDots(); showApp(); }
+  catch (e) { pin = ''; drawDots(); $('#pinerr').textContent = e.message; const b = $('#pinbox'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
+}
+function showLogin() { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); drawDots(); }
+function showApp() { $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); load(); }
+
+// ---------- data shaping ----------
+function view(f) {
+  const L = f.live;
+  const st = L?.status || 'pending';
+  let time = null, label = '';
+  if (st === 'arrived') { time = L.statusTime || L.scheduled; label = 'Arrived'; }
+  else if (st === 'estimated') { time = L.statusTime; label = 'Estimated'; }
+  else if (st === 'scheduled') { time = L.statusTime || L.scheduled; label = 'Scheduled · no estimate'; }
+  else if (st === 'cancelled') { label = 'Cancelled'; }
+  else if (st === 'diverted') { label = 'Diverted'; }
+  else if (st === 'not_found') { label = 'Not on airport list'; }
+  else { label = 'Checking…'; }
+  const best = time || f.sta;
+  const delta = time ? wrap(toMin(time) - toMin(f.sta)) : null;
+  return { st, time, label, best, delta };
+}
+const kindOf = (st) => (['arrived', 'estimated', 'scheduled'].includes(st) ? st : st === 'cancelled' || st === 'diverted' ? 'cancelled' : 'not_found');
+
+// ---------- render ----------
+function render() {
+  const q = $('#search').value.trim().toUpperCase().replace(/\s+/g, '');
+  const rows = S.flights.map(f => ({ f, v: view(f) }));
+  const counts = { all: rows.length, estimated: 0, scheduled: 0, arrived: 0, not_found: 0 };
+  rows.forEach(r => { const k = kindOf(r.v.st); if (k in counts) counts[k]++; else counts.not_found++; });
+
+  const chipDefs = [['all', 'Tracked'], ['estimated', 'Estimated'], ['scheduled', 'Scheduled'], ['arrived', 'Arrived']];
+  if (counts.not_found) chipDefs.push(['not_found', 'Not found / other']);
+  $('#chips').innerHTML = chipDefs.map(([k, l]) => `<button class="chip c-${k} ${filter === k ? 'on' : ''}" data-f="${k}"><div class="n mono">${counts[k]}</div><div class="l">${l}</div></button>`).join('');
+  $('#tools').classList.toggle('hidden', !rows.length);
+  $('#chips').classList.toggle('hidden', !rows.length);
+
+  if (!rows.length) {
+    $('#list').innerHTML = `<div class="empty"><h2>No flights yet</h2><p>Paste your flight lines and the dashboard will check Sharjah Airport every ${S.pollMinutes} minutes.</p><button class="btn primary" onclick="openPaste()">+ Paste flights</button></div>`;
+    return;
+  }
+
+  const now = nowMin();
+  let list = rows.filter(r => filter === 'all' || kindOf(r.v.st) === filter || (filter === 'not_found' && !['arrived','estimated','scheduled'].includes(kindOf(r.v.st))));
+  if (q) list = list.filter(({ f }) => [f.flight, f.reg, f.route, f.from, f.to, f.live?.origin].join(' ').toUpperCase().replace(/\s+/g, '').includes(q));
+  const rel = (r) => wrap(toMin(r.v.best) - now);
+  // One timeline in landing order: earliest arrival into SHJ first
+  const ordered = list.slice().sort((a, b) => rel(a) - rel(b) || a.f.sta.localeCompare(b.f.sta));
+
+  const card = ({ f, v }) => {
+    const L = f.live || {};
+    const r = rel({ v });
+    let cd = '';
+    if (v.st === 'arrived') cd = `landed ${dur(-r)} ago`;
+    else if (v.st === 'cancelled' || v.st === 'diverted') cd = '';
+    else if (r > 1) cd = `lands in <b>${dur(r)}</b>`;
+    else if (r > -1) cd = `<b>due now</b>`;
+    else cd = `${dur(-r)} past`;
+    const flash = !firstLoad && prevStatus[f.id] && prevStatus[f.id] !== L.statusText ? 'flash' : '';
+    const route = f.from && f.to ? `${f.from} → ${f.to}` : (L.origin || '');
+    const tl = v.st === 'arrived' ? 'ATA' : v.st === 'estimated' ? 'ETA' : v.st === 'scheduled' ? 'SHJ SCHED' : 'ETA';
+    let pill = '', pc = 'none', cardCls = '';
+    if (v.delta == null) pill = v.st === 'cancelled' ? 'CANCELLED' : v.st === 'diverted' ? 'DIVERTED' : 'NO TIME YET';
+    else if (Math.abs(v.delta) <= 5) { pill = v.delta === 0 ? 'ON STA' : `ON TIME (${v.delta > 0 ? '+' : '−'}${dur(v.delta)})`; pc = 'ok'; }
+    else if (v.delta > 0) { pill = `${dur(v.delta)} LATE`; pc = v.delta > 15 ? 'late big-late' : 'late'; if (v.delta > 15 && v.st !== 'arrived') cardCls = 'alert'; }
+    else { pill = `${dur(v.delta)} EARLY`; pc = v.delta < -15 ? 'early big-early' : 'early'; if (v.delta < -15 && v.st !== 'arrived') cardCls = 'alert-early'; }
+    return `<div class="card s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${cardCls} ${flash}">
+      <button class="del" title="Remove" data-del="${f.id}">×</button>
+      <div class="top"><span class="fno mono">${f.display}</span>${f.reg ? `<span class="reg mono">${f.reg}</span>` : ''}<span class="route">${route}</span></div>
+      <div class="main"><span class="badge">${v.label}</span><div class="cd ${r < -1 && !['arrived','cancelled','diverted'].includes(v.st) ? 'over' : ''}">${cd}</div></div>
+      <div class="cmp">
+        <div class="cbox sta"><div class="cl">STA</div><div class="cv mono">${f.sta}</div></div>
+        <div class="arrow">→</div>
+        <div class="cbox eta"><div class="cl">${tl}</div><div class="cv mono">${v.time || '--:--'}</div></div>
+      </div>
+      <div class="pill ${pc} mono">${pill}</div>
+      <div class="meta">
+        ${L.scheduled && v.st !== 'scheduled' ? `<span>Airport sched <b class="mono">${L.scheduled}</b></span>` : ''}
+        ${L.checkedAt && v.st !== 'arrived' ? `<span>Checked ${ago(L.checkedAt)}${L.origin ? ' · ' + L.origin : ''}</span>` : ''}
+        ${v.st === 'not_found' ? `<span>Not in today's airport list yet — will keep checking</span>` : ''}
+      </div>
+    </div>`;
+  };
+
+  const row = ({ f, v }) => {
+    const L = f.live || {};
+    const r = rel({ v });
+    const done = ['arrived','cancelled','diverted'].includes(v.st);
+    const cd = v.st === 'arrived' ? `landed ${dur(-r)} ago` : done ? '' : r > 1 ? `in <b>${dur(r)}</b>` : r > -1 ? '<b>due now</b>' : `<span class="over">${dur(-r)} past</span>`;
+    let pill = '—', pc = 'none';
+    if (v.delta != null) {
+      if (Math.abs(v.delta) <= 5) { pill = 'ON TIME'; pc = 'ok'; }
+      else if (v.delta > 0) { pill = `+${dur(v.delta)} LATE`; pc = v.delta > 15 ? 'late big-late' : 'late'; }
+      else { pill = `${dur(v.delta)} EARLY`; pc = v.delta < -15 ? 'early big-early' : 'early'; }
+    } else if (v.st === 'cancelled' || v.st === 'diverted') { pill = v.st.toUpperCase(); pc = 'late'; }
+    const tl = v.st === 'arrived' ? 'ATA' : v.st === 'estimated' ? 'ETA' : v.st === 'scheduled' ? 'SCHED' : '';
+    const short = { arrived: 'Arrived', estimated: 'Estimated', scheduled: 'Scheduled', cancelled: 'Cancelled', diverted: 'Diverted', not_found: 'Not found', pending: 'Checking…' }[v.st] || v.st;
+    const flash = !firstLoad && prevStatus[f.id] && prevStatus[f.id] !== L.statusText ? 'flash' : '';
+    return `<tr class="s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${flash}">
+      <td><b class="mono">${f.display}</b></td>
+      <td class="mono dim hide-s">${f.reg || ''}</td>
+      <td class="hide-s">${f.from && f.to ? `${f.from} → ${f.to}` : (L.origin || '')}</td>
+      <td class="hide-s"><span class="badge">${short}</span></td>
+      <td class="mono dim">${f.sta}</td>
+      <td class="mono eta">${v.time ? `${v.time} <small>${tl}</small>` : '--:--'}</td>
+      <td><span class="lpill ${pc} mono">${pill}</span></td>
+      <td class="cdc">${cd}</td>
+      <td class="hide-s"><button class="del" title="Remove" data-del="${f.id}">×</button></td>
+    </tr>`;
+  };
+
+  let html = '';
+  const past = ordered.filter(r => r.v.st === 'arrived' || ['cancelled','diverted'].includes(r.v.st));
+  const next = ordered.filter(r => !past.includes(r));
+  if (viewMode === 'list') {
+    const now5 = uaeNow().txt.slice(0, 5);
+    html = `<div class="tbl"><table class="ltab"><thead><tr><th>Flight</th><th class="hide-s">Reg</th><th class="hide-s">Route</th><th class="hide-s">Status</th><th>STA</th><th>ETA / ATA</th><th>vs STA</th><th>Lands</th><th class="hide-s"></th></tr></thead><tbody>
+      ${past.map(row).join('')}
+      ${past.length && next.length ? `<tr class="nowrow"><td colspan="9"><span class="mono">NOW ${now5}</span></td></tr>` : ''}
+      ${next.map(row).join('')}
+    </tbody></table></div>`;
+    if (!ordered.length) html = '';
+  } else {
+  if (past.length) html += `<div class="sect">Landed · ${past.length}</div><div class="grid">${past.map(card).join('')}</div>`;
+  if (past.length && next.length) html += `<div class="nowline"><span class="mono">NOW ${uaeNow().txt.slice(0,5)}</span></div>`;
+  if (next.length) html += `<div class="sect">Inbound · in landing order · ${next.length}</div><div class="grid">${next.map(card).join('')}</div>`;
+  }
+  if (!html) html = `<div class="empty"><p>No flights match.</p></div>`;
+  $('#list').innerHTML = html;
+
+  S.flights.forEach(f => (prevStatus[f.id] = f.live?.statusText));
+  firstLoad = false;
+}
+
+function renderPoll() {
+  const p = S.lastPoll, el = $('#poll');
+  el.className = 'poll';
+  if (S.polling) { el.querySelector('span').textContent = 'Checking airport site…'; return; }
+  if (!p) { el.querySelector('span').textContent = `Checks every ${S.pollMinutes} min`; return; }
+  if (!p.ok) { el.classList.add('err'); el.querySelector('span').textContent = `Last check failed ${ago(p.at)}: ${p.error}`; return; }
+  if (!p.todayFound) el.classList.add('warn');
+  const pending = S.flights.some(f => !['arrived', 'cancelled', 'diverted'].includes(f.live?.status));
+  el.querySelector('span').textContent = `Airport checked ${ago(p.at)}${pending ? '' : ' · all arrived, paused'}${p.todayFound ? '' : ' · Today tab not found'}`;
+}
+
+async function load() {
+  try { S = await api('/api/state'); lastRefresh = Date.now(); scheduleNext(); render(); renderPoll(); tickRefresh(); } catch (e) { nextRefresh = Date.now() + 30e3; }
+}
+
+// ---------- paste ----------
+let parseTimer;
+function openPaste() { $('#modal').classList.remove('hidden'); $('#paste').value = ''; updPreview(); setTimeout(() => $('#paste').focus(), 30); }
+function closePaste() { $('#modal').classList.add('hidden'); }
+async function updPreview() {
+  const text = $('#paste').value;
+  if (!text.trim()) { $('#prev').classList.add('hidden'); $('#pcount').textContent = ''; $('#perr').textContent = ''; $('#savePaste').disabled = true; return; }
+  const r = await api('/api/parse', { method: 'POST', body: { text } });
+  const tb = $('#prev tbody');
+  tb.innerHTML = r.flights.map(f => {
+    const ex = S.flights.find(x => x.flight === f.flight);
+    return `<tr><td class="mono"><b>${f.display}</b>${ex ? ' <span class="hint">(update)</span>' : ''}</td><td class="mono">${f.reg}</td><td>${f.route}</td><td class="mono">${f.sta}</td></tr>`;
+  }).join('');
+  $('#prev').classList.toggle('hidden', !r.flights.length);
+  $('#perr').textContent = r.errors.join(' · ');
+  $('#pcount').textContent = r.flights.length ? `${r.flights.length} flight${r.flights.length > 1 ? 's' : ''} found` : 'No flight lines found';
+  $('#savePaste').disabled = !r.flights.length;
+}
+
+// ---------- events ----------
+$('#addBtn').onclick = openPaste;
+$('#cancelPaste').onclick = closePaste;
+$('#modal').onclick = (e) => { if (e.target.id === 'modal') closePaste(); };
+$('#paste').oninput = () => { clearTimeout(parseTimer); parseTimer = setTimeout(updPreview, 250); };
+$('#savePaste').onclick = async () => {
+  $('#savePaste').disabled = true;
+  try {
+    const r = await api('/api/flights', { method: 'POST', body: { text: $('#paste').value } });
+    S = r; closePaste(); render(); renderPoll();
+    toast(`${r.added} added${r.updated ? `, ${r.updated} updated` : ''} — checking airport…`);
+    setTimeout(load, 6000);
+  } catch (e) { toast(e.message); $('#savePaste').disabled = false; }
+};
+$('#chips').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
+$('#search').oninput = render;
+function setView(v) { viewMode = v; try { localStorage.setItem('shjView', v); } catch {} document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); render(); }
+$('#viewSeg').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) setView(b.dataset.v); };
+document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === viewMode));
+$('#list').onclick = async (e) => {
+  const id = e.target.dataset.del; if (!id) return;
+  const f = S.flights.find(x => x.id === id);
+  if (!confirm(`Remove ${f?.display}?`)) return;
+  S = await api('/api/flights/' + id, { method: 'DELETE' }); render();
+};
+$('#clearArrived').onclick = async () => { S = await api('/api/clear', { method: 'POST', body: { mode: 'arrived' } }); render(); renderPoll(); };
+$('#clearAll').onclick = async () => { if (!confirm('Remove all tracked flights?')) return; S = await api('/api/clear', { method: 'POST', body: { mode: 'all' } }); render(); renderPoll(); };
+$('#refreshBtn').onclick = async () => {
+  const b = $('#refreshBtn'); b.disabled = true; b.textContent = '↻ Checking…';
+  try { S = await api('/api/refresh', { method: 'POST' }); render(); renderPoll(); toast('Updated from airport site'); }
+  catch (e) { if (e.message !== 'auth') toast(e.message); }
+  b.disabled = false; b.textContent = '↻ Refresh';
+};
+$('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); showLogin(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePaste(); });
+
+setInterval(() => { $('#clock').innerHTML = `${uaeNow().txt}<small>UAE</small>`; }, 1000);
+setInterval(() => { if (!$('#app').classList.contains('hidden')) render(); }, 30000);  // countdowns
+// ---------- auto page refresh every 5 minutes ----------
+const REFRESH_MS = 5 * 60e3;
+let lastRefresh = 0, nextRefresh = 0;
+function scheduleNext() {
+  // aim ~20 s after the server's next airport check, never more than 5 min away
+  let t = Date.now() + REFRESH_MS;
+  if (S.lastPoll?.at) {
+    const pollMs = (S.pollMinutes || 5) * 60e3;
+    let n = new Date(S.lastPoll.at).getTime() + pollMs + 20e3;
+    while (n < Date.now() + 15e3) n += pollMs;
+    t = Math.min(t, n);
+  }
+  nextRefresh = t;
+}
+function tickRefresh() {
+  if ($('#app').classList.contains('hidden')) return;
+  const left = Math.max(0, nextRefresh - Date.now());
+  const mm = Math.floor(left / 60000), ss = String(Math.floor(left / 1000) % 60).padStart(2, '0');
+  const at = lastRefresh ? new Date(lastRefresh).toLocaleTimeString('en-GB', { timeZone: 'Asia/Dubai', hour12: false }) : '--';
+  $('#pageref span').innerHTML = `Refreshed <b>${at}</b> · next <b class="mono">${mm}:${ss}</b>`;
+  $('#refreshNote').innerHTML = `Auto-refreshes every 5 minutes — last refreshed <b>${at}</b>, next in <b class="mono">${mm}:${ss}</b>. No need to reload.`;
+  const span = Math.max(1, nextRefresh - lastRefresh);
+  $('#rbar').style.width = `${Math.min(100, (1 - left / span) * 100)}%`;
+  if (left <= 0) load();
+}
+setInterval(tickRefresh, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').classList.contains('hidden')) load(); });
+
+buildPad(); drawDots();
+fetch('/api/state').then(r => (r.ok ? showApp() : showLogin())).catch(showLogin);
+</script>
+</body>
+</html>
