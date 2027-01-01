@@ -150,6 +150,9 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .dstep .dd{color:var(--muted);font-size:13px;word-break:break-word;margin-top:2px}
 .dverdict{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--panel2);font-size:14px}
 
+.adsb{color:var(--est)!important;font-size:12px}
+.ltab .adsb{white-space:normal;max-width:280px}
+.badge.live{background:var(--est);color:#04282b}
 .empty{text-align:center;padding:60px 20px;color:var(--muted);border:1px dashed var(--line);border-radius:16px}
 .empty h2{color:var(--text);font-size:18px;margin:0 0 6px}
 
@@ -300,9 +303,31 @@ function view(f) {
   else if (st === 'diverted') { label = 'Diverted'; }
   else if (st === 'not_found') { label = 'Not on airport list'; }
   else { label = S.lastPoll && !S.lastPoll.ok ? 'No data — check failing' : 'Checking…'; }
+  // ADS-B live data fills in when the airport has no arrival / no estimate
+  const A = f.adsb;
+  let src = 'airport';
+  let stOut = st;
+  if (st !== 'arrived' && A?.landed) { stOut = 'arrived'; time = A.ata; label = 'Arrived · ADS-B'; src = 'adsb'; }
+  else if (!['arrived', 'estimated', 'cancelled', 'diverted'].includes(st) && A?.state === 'airborne' && A.eta) { stOut = 'estimated'; time = A.eta; label = 'Live ETA · ADS-B'; src = 'adsb'; }
   const best = time || f.sta;
   const delta = time ? wrap(toMin(time) - toMin(f.sta)) : null;
-  return { st, time, label, best, delta };
+  return { st: stOut, time, label, best, delta, src };
+}
+function adsbLine(f, short) {
+  const A = f.adsb; if (!A || !S.adsbMinutes) return '';
+  const reg = f.reg || 'aircraft', cs = A.callsign || '';
+  const fl = A.alt ? (A.alt >= 10000 ? `FL${Math.round(A.alt / 100)}` : `${A.alt.toLocaleString()} ft`) : '';
+  let t;
+  switch (A.state) {
+    case 'airborne': t = short ? `📡 ${A.distNm} nm · ${fl}` : `📡 ${cs || reg} · ${A.distNm} nm to SHJ · ${fl} · ${A.gs || '?'} kt${A.stale ? ' · signal ' + Math.round(A.seenPosSec / 60) + ' min old' : ''}`; break;
+    case 'on_ground_shj': t = A.landed ? `📡 ${reg} on ground at SHJ` : `📡 ${reg} on ground at SHJ${cs ? ' as ' + cs : ''} (not left yet)`; break;
+    case 'on_ground_elsewhere': t = `📡 ${reg} on ground ${A.distNm} nm away${cs ? ' as ' + cs : ''} — not departed`; break;
+    case 'other_flight': t = `📡 ${reg} flying ${cs} (another sector)`; break;
+    case 'not_heading_shj': t = `📡 ${reg} airborne, not heading to SHJ`; break;
+    case 'no_position': t = `📡 ${reg} seen, no position`; break;
+    default: t = `📡 ${reg} not seen by ADS-B`;
+  }
+  return short ? t : `${t} · ${ago(A.at)}`;
 }
 const kindOf = (st) => (['arrived', 'estimated', 'scheduled'].includes(st) ? st : st === 'cancelled' || st === 'diverted' ? 'cancelled' : 'not_found');
 
@@ -342,7 +367,7 @@ function render() {
     else cd = `${dur(-r)} past`;
     const flash = !firstLoad && prevStatus[f.id] && prevStatus[f.id] !== L.statusText ? 'flash' : '';
     const route = f.from && f.to ? `${f.from} → ${f.to}` : (L.origin || '');
-    const tl = v.st === 'arrived' ? 'ATA' : v.st === 'estimated' ? 'ETA' : v.st === 'scheduled' ? 'SHJ SCHED' : 'ETA';
+    const tl = v.st === 'arrived' ? (v.src === 'adsb' ? 'ATA · ADS-B' : 'ATA') : v.src === 'adsb' ? 'LIVE ETA · ADS-B' : v.st === 'estimated' ? 'ETA' : v.st === 'scheduled' ? 'SHJ SCHED' : 'ETA';
     let pill = '', pc = 'none', cardCls = '';
     if (v.delta == null) pill = v.st === 'cancelled' ? 'CANCELLED' : v.st === 'diverted' ? 'DIVERTED' : 'NO TIME YET';
     else if (Math.abs(v.delta) <= 5) { pill = v.delta === 0 ? 'ON STA' : `ON TIME (${v.delta > 0 ? '+' : '−'}${dur(v.delta)})`; pc = 'ok'; }
@@ -351,7 +376,7 @@ function render() {
     return `<div class="card s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${cardCls} ${flash}">
       <button class="del" title="Remove" data-del="${f.id}">×</button>
       <div class="top"><span class="fno mono">${f.display}</span>${f.reg ? `<span class="reg mono">${f.reg}</span>` : ''}<span class="route">${route}</span></div>
-      <div class="main"><span class="badge">${v.label}</span><div class="cd ${r < -1 && !['arrived','cancelled','diverted'].includes(v.st) ? 'over' : ''}">${cd}</div></div>
+      <div class="main"><span class="badge ${v.src === 'adsb' ? 'live' : ''}">${v.label}</span><div class="cd ${r < -1 && !['arrived','cancelled','diverted'].includes(v.st) ? 'over' : ''}">${cd}</div></div>
       <div class="cmp">
         <div class="cbox sta"><div class="cl">STA</div><div class="cv mono">${f.sta}</div></div>
         <div class="arrow">→</div>
@@ -361,6 +386,7 @@ function render() {
       <div class="meta">
         ${L.scheduled && v.st !== 'scheduled' ? `<span>Airport sched <b class="mono">${L.scheduled}</b></span>` : ''}
         ${L.checkedAt && v.st !== 'arrived' ? `<span>Checked ${ago(L.checkedAt)}${L.origin ? ' · ' + L.origin : ''}</span>` : ''}
+        ${adsbLine(f) ? `<span class="adsb">${adsbLine(f)}</span>` : ''}
         ${v.st === 'not_found' ? `<span>${L.note || 'Not on the airport list yet'} — will keep checking</span>` : (L.note ? `<span>${L.note}</span>` : '')}
       </div>
     </div>`;
@@ -377,18 +403,18 @@ function render() {
       else if (v.delta > 0) { pill = `+${dur(v.delta)} LATE`; pc = v.delta > 15 ? 'late big-late' : 'late'; }
       else { pill = `${dur(v.delta)} EARLY`; pc = v.delta < -15 ? 'early big-early' : 'early'; }
     } else if (v.st === 'cancelled' || v.st === 'diverted') { pill = v.st.toUpperCase(); pc = 'late'; }
-    const tl = v.st === 'arrived' ? 'ATA' : v.st === 'estimated' ? 'ETA' : v.st === 'scheduled' ? 'SCHED' : '';
+    const tl = v.st === 'arrived' ? 'ATA' : v.src === 'adsb' ? 'LIVE' : v.st === 'estimated' ? 'ETA' : v.st === 'scheduled' ? 'SCHED' : '';
     const short = { arrived: 'Arrived', estimated: 'Estimated', scheduled: 'Scheduled', cancelled: 'Cancelled', diverted: 'Diverted', not_found: 'Not found', pending: S.lastPoll && !S.lastPoll.ok ? 'No data' : 'Checking…' }[v.st] || v.st;
     const flash = !firstLoad && prevStatus[f.id] && prevStatus[f.id] !== L.statusText ? 'flash' : '';
     return `<tr class="s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${flash}">
       <td title="${(L.note || '').replace(/"/g, '')}"><b class="mono">${f.display}</b>${L.note ? ' <span class="hint">ⓘ</span>' : ''}</td>
       <td class="mono dim hide-s">${f.reg || ''}</td>
       <td class="hide-s">${f.from && f.to ? `${f.from} → ${f.to}` : (L.origin || '')}</td>
-      <td class="hide-s"><span class="badge">${short}</span></td>
+      <td class="hide-s"><span class="badge ${v.src === 'adsb' ? 'live' : ''}">${v.src === 'adsb' ? (v.st === 'arrived' ? 'Arrived · ADS-B' : 'Live ETA') : short}</span></td>
       <td class="mono dim">${f.sta}</td>
       <td class="mono eta">${v.time ? `${v.time} <small>${tl}</small>` : '--:--'}</td>
       <td><span class="lpill ${pc} mono">${pill}</span></td>
-      <td class="cdc">${cd}</td>
+      <td class="cdc">${cd}${adsbLine(f, true) ? `<div class="adsb">${adsbLine(f, true)}</div>` : ''}</td>
       <td class="hide-s"><button class="del" title="Remove" data-del="${f.id}">×</button></td>
     </tr>`;
   };
@@ -425,7 +451,8 @@ function renderPoll() {
   if (!p.ok) { $('#errtext').textContent = p.error; el.classList.add('err'); el.querySelector('span').textContent = `Airport check failed ${ago(p.at)}`; return; }
   if (!p.todayFound) el.classList.add('warn');
   const pending = S.flights.some(f => !['arrived', 'cancelled', 'diverted'].includes(f.live?.status));
-  el.querySelector('span').textContent = `Airport checked ${ago(p.at)}${pending ? '' : ' · all arrived, paused'}${p.todayFound ? '' : ' · Today tab not found'}`;
+  const ad = S.lastAdsb && S.adsbMinutes ? (S.lastAdsb.ok ? ` · ADS-B ${ago(S.lastAdsb.at)}` : ' · ADS-B failing') : '';
+  el.querySelector('span').textContent = `Airport checked ${ago(p.at)}${ad}${pending ? '' : ' · all arrived, paused'}${p.todayFound ? '' : ' · Today tab not found'}`;
 }
 
 async function load() {

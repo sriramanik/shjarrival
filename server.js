@@ -3,11 +3,14 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { parseLines } = require('./lib/parse');
-const { fetchArrivals, matchFlight, diagnose, SOURCE_URL } = require('./lib/scraper');
+const { fetchArrivals, matchFlight, diagnose, get, SOURCE_URL } = require('./lib/scraper');
+const adsb = require('./lib/adsb');
 
 const PORT = Number(process.env.PORT || 3000);
 const PIN = String(process.env.DASHBOARD_PIN || '');
 const POLL_MINUTES = Math.max(1, Number(process.env.POLL_MINUTES || 5));
+const ADSB_MINUTES = Math.max(1, Number(process.env.ADSB_MINUTES || 3));
+const ADSB_ENABLED = process.env.ADSB !== '0';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'flights.json');
 const SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update('shj:' + PIN).digest('hex');
@@ -20,7 +23,7 @@ if (!/^\d{4,8}$/.test(PIN)) {
 
 // ---------- storage ----------
 fs.mkdirSync(DATA_DIR, { recursive: true });
-let db = { flights: [], lastPoll: null };
+let db = { flights: [], lastPoll: null, lastAdsb: null };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch {}
 function save() {
   const tmp = DATA_FILE + '.tmp';
@@ -31,7 +34,7 @@ function uaeNowMin() {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
   return Number(p.hour) * 60 + Number(p.minute);
 }
-const isDone = (f) => f.live && ['arrived', 'cancelled', 'diverted'].includes(f.live.status);
+const isDone = (f) => (f.live && ['arrived', 'cancelled', 'diverted'].includes(f.live.status)) || !!f.adsb?.landed;
 
 // ---------- auth ----------
 function sign(exp) { return crypto.createHmac('sha256', SECRET).update(String(exp)).digest('hex'); }
@@ -86,6 +89,43 @@ async function poll(force = false) {
   }
 }
 setInterval(() => poll(), POLL_MINUTES * 60e3);
+
+// ---------- ADS-B live tracking (by registration) ----------
+let adsbBusy = false;
+const staRel = (f) => { let d = Number(f.sta.slice(0, 2)) * 60 + Number(f.sta.slice(3)) - uaeNowMin(); if (d > 720) d -= 1440; if (d < -720) d += 1440; return d; };
+async function pollAdsb(force = false) {
+  if (!ADSB_ENABLED || adsbBusy) return;
+  // only flights still to land, with a registration, STA from 4 h ago to 8 h ahead
+  const targets = db.flights.filter((f) => !isDone(f) && f.reg && (force || (staRel(f) > -240 && staRel(f) < 480)));
+  if (!targets.length) return;
+  adsbBusy = true;
+  const nowMs = Date.now();
+  try {
+    const { byReg, source, errors } = await adsb.lookup(get, targets.map((f) => f.reg));
+    for (const f of targets) {
+      const prev = f.adsb;
+      const ac = byReg.get(adsb.normReg(f.reg));
+      if (!ac) { f.adsb = { at: new Date(nowMs).toISOString(), state: 'not_seen', source, lastSeen: prev?.state && prev.state !== 'not_seen' ? prev : prev?.lastSeen || null }; continue; }
+      const a = adsb.assess(ac, f.flight, nowMs);
+      a.source = source;
+      const wasAirborneOurs = prev?.state === 'airborne' || prev?.wasAirborneOurs;
+      a.wasAirborneOurs = !!(wasAirborneOurs || a.state === 'airborne');
+      if (a.state === 'on_ground_shj' && (a.matchesFlight === true || wasAirborneOurs)) {
+        a.landed = true;
+        a.landedAt = a.at;
+        a.ata = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs));
+      }
+      f.adsb = a;
+    }
+    db.lastAdsb = { at: new Date(nowMs).toISOString(), ok: true, source, checked: targets.length, seen: byReg.size, warnings: errors };
+    console.log(`adsb ok via ${source}: ${byReg.size}/${targets.length} aircraft seen`);
+  } catch (e) {
+    db.lastAdsb = { at: new Date(nowMs).toISOString(), ok: false, error: String(e.message || e) };
+    console.error('adsb failed:', e.message);
+  } finally { adsbBusy = false; save(); }
+}
+setInterval(() => pollAdsb(), ADSB_MINUTES * 60e3);
+setTimeout(() => pollAdsb(), 8000);
 setTimeout(() => poll(), 3000);
 
 // ---------- app ----------
@@ -120,7 +160,7 @@ app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 app.use('/api', (req, res, next) => (validToken(getCookie(req, 'sess')) ? next() : res.status(401).json({ error: 'auth' })));
 
-const state = () => ({ flights: db.flights, lastPoll: db.lastPoll, pollMinutes: POLL_MINUTES, source: SOURCE_URL, polling });
+const state = () => ({ flights: db.flights, lastPoll: db.lastPoll, lastAdsb: db.lastAdsb, adsbMinutes: ADSB_ENABLED ? ADSB_MINUTES : 0, pollMinutes: POLL_MINUTES, source: SOURCE_URL, polling });
 
 app.get('/api/state', (req, res) => res.json(state()));
 
@@ -134,7 +174,7 @@ app.post('/api/flights', async (req, res) => {
     if (ex) {
       const changed = ex.sta !== f.sta;
       Object.assign(ex, f);
-      if (changed && isDone(ex)) ex.live = null; // re-track if STA was revised
+      if (changed && isDone(ex)) { ex.live = null; ex.adsb = null; } // re-track if STA was revised
       updated++;
     } else {
       db.flights.push({ id: crypto.randomUUID(), ...f, addedAt: new Date().toISOString(), live: null });
@@ -142,7 +182,7 @@ app.post('/api/flights', async (req, res) => {
     }
   }
   save();
-  if (flights.length) poll(true);
+  if (flights.length) { poll(true); setTimeout(() => pollAdsb(), 4000); }
   res.json({ added, updated, errors, ...state() });
 });
 
@@ -166,7 +206,7 @@ app.get('/api/diagnose', async (req, res) => {
 app.post('/api/refresh', async (req, res) => {
   if (Date.now() - lastManual < 30e3) return res.status(429).json({ error: 'Please wait 30 seconds between manual refreshes.' });
   lastManual = Date.now();
-  await poll(true);
+  await Promise.all([poll(true), pollAdsb()]);
   res.json(state());
 });
 

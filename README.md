@@ -17,6 +17,10 @@ Paste flight lines from your sheet and track them live against the **Today** tab
 | `SESSION_SECRET` | recommended | derived from PIN | any long random string |
 | `POLL_MINUTES` | no | `5` | how often the airport site is checked |
 | `SESSION_DAYS` | no | `30` | how long a login lasts |
+| `ADSB_MINUTES` | no | `3` | how often live ADS-B positions are checked |
+| `ADSB` | no | on | set to `0` to turn ADS-B tracking off |
+| `MATCH_WINDOW_MIN` | no | `360` | max difference (minutes) between your STA and the airport's time to count as the same flight |
+| `ALLOW_INSECURE_TLS` | no | on | set to `0` to never skip the certificate check |
 | `PORT` | no | `3000` | |
 
 ## Run locally
@@ -53,6 +57,19 @@ git push -u origin main
 7. **Deploy**, then open the domain and enter your PIN.
 
 Turn on *Auto Deploy* in Coolify if you want a redeploy on every push.
+
+## Live ETA from ADS-B (free, no key)
+
+For flights that the airport lists as *Scheduled* only, or doesn't list at all, the server looks up the aircraft
+**registration** on free community ADS-B networks (airplanes.live, then adsb.fi / adsb.lol as fallbacks), every 3 minutes,
+for flights with an STA between 4 hours ago and 8 hours ahead.
+
+- **Live ETA · ADS-B**: the aircraft is airborne on *this* flight (callsign check, e.g. ABY817 = G9 817) and heading to SHJ;
+  ETA = distance to SHJ ÷ ground speed + 7 min for descent/approach.
+- **Arrived · ADS-B**: seen airborne on this flight, then on the ground at SHJ.
+- Other states are shown as a 📡 line: not departed, flying another sector, not seen.
+- The airport's own ETA/arrival is always preferred when it has one.
+- Coverage depends on volunteer receivers; these services are free for non-commercial use, about 1 request/second.
 
 ## Notes
 
