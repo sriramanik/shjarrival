@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { parseLines } = require('./lib/parse');
-const { fetchArrivals, diagnose, SOURCE_URL } = require('./lib/scraper');
+const { fetchArrivals, matchFlight, diagnose, SOURCE_URL } = require('./lib/scraper');
 
 const PORT = Number(process.env.PORT || 3000);
 const PIN = String(process.env.DASHBOARD_PIN || '');
@@ -26,6 +26,10 @@ function save() {
   const tmp = DATA_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, DATA_FILE);
+}
+function uaeNowMin() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return Number(p.hour) * 60 + Number(p.minute);
 }
 const isDone = (f) => f.live && ['arrived', 'cancelled', 'diverted'].includes(f.live.status);
 
@@ -58,14 +62,17 @@ async function poll(force = false) {
     const now = new Date().toISOString();
     for (const f of db.flights) {
       if (isDone(f)) continue;
-      const hit = flights.get(f.flight);
+      const { match: hit, others } = matchFlight(flights.get(f.flight), f.sta, uaeNowMin());
       const prev = f.live;
+      const otherTimes = others.map((o) => `${o.scheduled || o.statusTime}${o.day ? (o.day < 0 ? ' yesterday' : ' tomorrow') : ''}`);
       if (hit) {
         f.live = { ...hit, checkedAt: now };
+        if (hit.day) f.live.note = `Listed on the airport's ${hit.day < 0 ? 'Yesterday' : 'Tomorrow'} tab`;
         if (!prev || prev.statusText !== hit.statusText) f.live.changedAt = now;
         else f.live.changedAt = prev.changedAt || now;
       } else {
-        f.live = { status: 'not_found', statusText: 'Not on today\u2019s list', checkedAt: now, changedAt: prev?.changedAt || now };
+        f.live = { status: 'not_found', statusText: 'Not on airport list', checkedAt: now, changedAt: prev?.changedAt || now,
+          note: otherTimes.length ? `Airport only lists ${f.display} at ${otherTimes.join(', ')} \u2014 a different rotation, not matched` : '' };
       }
     }
     db.lastPoll = { at: now, ok: true, todayFound, onPage: flights.size, via, insecure };

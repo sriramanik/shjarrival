@@ -361,7 +361,7 @@ function render() {
       <div class="meta">
         ${L.scheduled && v.st !== 'scheduled' ? `<span>Airport sched <b class="mono">${L.scheduled}</b></span>` : ''}
         ${L.checkedAt && v.st !== 'arrived' ? `<span>Checked ${ago(L.checkedAt)}${L.origin ? ' · ' + L.origin : ''}</span>` : ''}
-        ${v.st === 'not_found' ? `<span>Not in today's airport list yet — will keep checking</span>` : ''}
+        ${v.st === 'not_found' ? `<span>${L.note || 'Not on the airport list yet'} — will keep checking</span>` : (L.note ? `<span>${L.note}</span>` : '')}
       </div>
     </div>`;
   };
@@ -381,7 +381,7 @@ function render() {
     const short = { arrived: 'Arrived', estimated: 'Estimated', scheduled: 'Scheduled', cancelled: 'Cancelled', diverted: 'Diverted', not_found: 'Not found', pending: S.lastPoll && !S.lastPoll.ok ? 'No data' : 'Checking…' }[v.st] || v.st;
     const flash = !firstLoad && prevStatus[f.id] && prevStatus[f.id] !== L.statusText ? 'flash' : '';
     return `<tr class="s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${flash}">
-      <td><b class="mono">${f.display}</b></td>
+      <td title="${(L.note || '').replace(/"/g, '')}"><b class="mono">${f.display}</b>${L.note ? ' <span class="hint">ⓘ</span>' : ''}</td>
       <td class="mono dim hide-s">${f.reg || ''}</td>
       <td class="hide-s">${f.from && f.to ? `${f.from} → ${f.to}` : (L.origin || '')}</td>
       <td class="hide-s"><span class="badge">${short}</span></td>
