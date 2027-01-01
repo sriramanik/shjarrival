@@ -10,7 +10,7 @@
   --bg:#0d1117;--panel:#161b22;--panel2:#1c232c;--line:#2a323d;--text:#e6edf3;--muted:#8b97a5;
   --arr:#3fb950;--arr-bg:rgba(63,185,80,.12);--est:#39c5cf;--est-bg:rgba(57,197,207,.12);
   --sch:#e3a13b;--sch-bg:rgba(227,161,59,.12);--bad:#f85149;--bad-bg:rgba(248,81,73,.12);--nf:#8b97a5;--nf-bg:rgba(139,151,165,.12);
-  --accent:#c4003a;
+  --accent:#c4003a;--c-reg:#d2a8ff;--c-reg-bg:rgba(210,168,255,.14);--c-sec:#79c0ff;--c-flt:#f0f6fc;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -69,10 +69,13 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .card.s-arrived{opacity:.82}
 .card.flash{animation:fl 2.4s}
 @keyframes fl{0%,40%{box-shadow:0 0 0 3px rgba(255,255,255,.35)}100%{box-shadow:none}}
-.top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.fno{font-size:22px;font-weight:700;letter-spacing:.02em}
-.reg{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--muted)}
-.route{color:var(--muted);font-size:14px}
+.top{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding-right:26px}
+.regBig{font-size:26px;font-weight:800;letter-spacing:.03em;color:var(--c-reg);background:var(--c-reg-bg);border:1px solid rgba(210,168,255,.45);border-radius:9px;padding:2px 10px;line-height:1.2}
+.secBig{font-size:23px;font-weight:800;letter-spacing:.03em;color:var(--c-sec)}
+.secBig i{font-style:normal;opacity:.7;margin:0 3px}
+.fltBig{font-size:21px;font-weight:700;letter-spacing:.02em;color:var(--c-flt)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:-4px 2px 12px;flex-wrap:wrap}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .del{position:absolute;top:10px;right:10px;border:0;background:none;color:var(--muted);font-size:18px;opacity:.5;padding:4px 8px}
 .del:hover{opacity:1;color:var(--bad)}
 .main{display:flex;align-items:flex-end;justify-content:space-between;margin-top:10px;gap:10px}
@@ -153,6 +156,12 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .adsb{color:var(--est)!important;font-size:12px}
 .ltab .adsb{white-space:normal;max-width:280px}
 .badge.live{background:var(--est);color:#04282b}
+.lreg{font-size:19px;font-weight:800;color:var(--c-reg);letter-spacing:.03em}
+.lsec{font-size:17px;font-weight:800;color:var(--c-sec);letter-spacing:.02em}
+.lflt{font-size:16px;font-weight:700;color:var(--c-flt)}
+.lsub{margin-top:2px}.lsub .lsec{font-size:13px}.lsub .lflt{font-size:13px;color:var(--muted)}
+.show-s{display:none}
+@media (max-width:700px){.show-s{display:block}.regBig{font-size:22px}.secBig{font-size:19px}.fltBig{font-size:17px}.lreg{font-size:17px}}
 .empty{text-align:center;padding:60px 20px;color:var(--muted);border:1px dashed var(--line);border-radius:16px}
 .empty h2{color:var(--text);font-size:18px;margin:0 0 6px}
 
@@ -207,6 +216,7 @@ main{max-width:1100px;margin:0 auto;padding:16px}
       <button class="btn small" id="clearArrived">Clear arrived</button>
       <button class="btn small" id="clearAll">Clear all</button>
     </div>
+    <div class="legend" id="legend"><span><b style="background:var(--c-reg)"></b>A/C reg</span><span><b style="background:var(--c-sec)"></b>Sector</span><span><b style="background:var(--c-flt)"></b>Flight no.</span></div>
     <div id="list"></div>
     <div class="refresh" id="refreshNote"></div>
   </main>
@@ -227,7 +237,7 @@ main{max-width:1100px;margin:0 auto;padding:16px}
       <textarea id="paste" placeholder="G9549	A6-AOC	KHI/SHJ	05:25	03:55	…&#10;G9663	A6-ARA	FCO/SHJ	05:35	05:35	…"></textarea>
       <div class="hint">Paste straight from your sheet. Only lines starting with a flight number are read; the first time after the route is used as STA. Remark lines are ignored. Re-pasting a flight updates its STA.</div>
       <div class="errs" id="perr"></div>
-      <table class="prev hidden" id="prev"><thead><tr><th>Flight</th><th>Reg</th><th>Route</th><th>STA</th></tr></thead><tbody></tbody></table>
+      <table class="prev hidden" id="prev"><thead><tr><th>A/C Reg</th><th>Sector</th><th>Flight</th><th>STA</th></tr></thead><tbody></tbody></table>
     </div>
     <div class="foot">
       <span class="hint" id="pcount"></span>
@@ -343,6 +353,7 @@ function render() {
   $('#chips').innerHTML = chipDefs.map(([k, l]) => `<button class="chip c-${k} ${filter === k ? 'on' : ''}" data-f="${k}"><div class="n mono">${counts[k]}</div><div class="l">${l}</div></button>`).join('');
   $('#tools').classList.toggle('hidden', !rows.length);
   $('#chips').classList.toggle('hidden', !rows.length);
+  $('#legend').classList.toggle('hidden', !rows.length);
 
   if (!rows.length) {
     $('#list').innerHTML = `<div class="empty"><h2>No flights yet</h2><p>Paste your flight lines and the dashboard will check Sharjah Airport every ${S.pollMinutes} minutes.</p><button class="btn primary" onclick="openPaste()">+ Paste flights</button></div>`;
@@ -375,7 +386,7 @@ function render() {
     else { pill = `${dur(v.delta)} EARLY`; pc = v.delta < -15 ? 'early big-early' : 'early'; if (v.delta < -15 && v.st !== 'arrived') cardCls = 'alert-early'; }
     return `<div class="card s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${cardCls} ${flash}">
       <button class="del" title="Remove" data-del="${f.id}">×</button>
-      <div class="top"><span class="fno mono">${f.display}</span>${f.reg ? `<span class="reg mono">${f.reg}</span>` : ''}<span class="route">${route}</span></div>
+      <div class="top">${f.reg ? `<span class="regBig mono">${f.reg}</span>` : ''}${f.from && f.to ? `<span class="secBig mono">${f.from}<i>→</i>${f.to}</span>` : (route ? `<span class="secBig">${route}</span>` : '')}<span class="fltBig mono">${f.display}</span></div>
       <div class="main"><span class="badge ${v.src === 'adsb' ? 'live' : ''}">${v.label}</span><div class="cd ${r < -1 && !['arrived','cancelled','diverted'].includes(v.st) ? 'over' : ''}">${cd}</div></div>
       <div class="cmp">
         <div class="cbox sta"><div class="cl">STA</div><div class="cv mono">${f.sta}</div></div>
@@ -407,9 +418,9 @@ function render() {
     const short = { arrived: 'Arrived', estimated: 'Estimated', scheduled: 'Scheduled', cancelled: 'Cancelled', diverted: 'Diverted', not_found: 'Not found', pending: S.lastPoll && !S.lastPoll.ok ? 'No data' : 'Checking…' }[v.st] || v.st;
     const flash = !firstLoad && prevStatus[f.id] && prevStatus[f.id] !== L.statusText ? 'flash' : '';
     return `<tr class="s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${flash}">
-      <td title="${(L.note || '').replace(/"/g, '')}"><b class="mono">${f.display}</b>${L.note ? ' <span class="hint">ⓘ</span>' : ''}</td>
-      <td class="mono dim hide-s">${f.reg || ''}</td>
-      <td class="hide-s">${f.from && f.to ? `${f.from} → ${f.to}` : (L.origin || '')}</td>
+      <td title="${(L.note || '').replace(/"/g, '')}"><span class="lreg mono">${f.reg || '—'}</span>${L.note ? ' <span class="hint">ⓘ</span>' : ''}<div class="lsub show-s mono"><span class="lsec">${f.from && f.to ? `${f.from}→${f.to}` : ''}</span> <span class="lflt">${f.display}</span></div></td>
+      <td class="hide-s"><span class="lsec mono">${f.from && f.to ? `${f.from} → ${f.to}` : (L.origin || '')}</span></td>
+      <td class="hide-s"><span class="lflt mono">${f.display}</span></td>
       <td class="hide-s"><span class="badge ${v.src === 'adsb' ? 'live' : ''}">${v.src === 'adsb' ? (v.st === 'arrived' ? 'Arrived · ADS-B' : 'Live ETA') : short}</span></td>
       <td class="mono dim">${f.sta}</td>
       <td class="mono eta">${v.time ? `${v.time} <small>${tl}</small>` : '--:--'}</td>
@@ -424,7 +435,7 @@ function render() {
   const next = ordered.filter(r => !past.includes(r));
   if (viewMode === 'list') {
     const now5 = uaeNow().txt.slice(0, 5);
-    html = `<div class="tbl"><table class="ltab"><thead><tr><th>Flight</th><th class="hide-s">Reg</th><th class="hide-s">Route</th><th class="hide-s">Status</th><th>STA</th><th>ETA / ATA</th><th>vs STA</th><th>Lands</th><th class="hide-s"></th></tr></thead><tbody>
+    html = `<div class="tbl"><table class="ltab"><thead><tr><th>A/C Reg</th><th class="hide-s">Sector</th><th class="hide-s">Flight</th><th class="hide-s">Status</th><th>STA</th><th>ETA / ATA</th><th>vs STA</th><th>Lands</th><th class="hide-s"></th></tr></thead><tbody>
       ${past.map(row).join('')}
       ${past.length && next.length ? `<tr class="nowrow"><td colspan="9"><span class="mono">NOW ${now5}</span></td></tr>` : ''}
       ${next.map(row).join('')}
@@ -470,7 +481,7 @@ async function updPreview() {
   const tb = $('#prev tbody');
   tb.innerHTML = r.flights.map(f => {
     const ex = S.flights.find(x => x.flight === f.flight);
-    return `<tr><td class="mono"><b>${f.display}</b>${ex ? ' <span class="hint">(update)</span>' : ''}</td><td class="mono">${f.reg}</td><td>${f.route}</td><td class="mono">${f.sta}</td></tr>`;
+    return `<tr><td><span class="lreg mono" style="font-size:15px">${f.reg || '—'}</span></td><td><span class="lsec mono" style="font-size:14px">${f.route}</span></td><td class="mono"><span class="lflt" style="font-size:14px">${f.display}</span>${ex ? ' <span class="hint">(update)</span>' : ''}</td><td class="mono">${f.sta}</td></tr>`;
   }).join('');
   $('#prev').classList.toggle('hidden', !r.flights.length);
   $('#perr').textContent = r.errors.join(' · ');
