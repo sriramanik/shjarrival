@@ -96,21 +96,38 @@ const staRel = (f) => { let d = Number(f.sta.slice(0, 2)) * 60 + Number(f.sta.sl
 async function pollAdsb(force = false) {
   if (!ADSB_ENABLED || adsbBusy) return;
   // only flights still to land, with a registration, STA from 4 h ago to 8 h ahead
-  const targets = db.flights.filter((f) => !isDone(f) && f.reg && (force || (staRel(f) > -240 && staRel(f) < 480)));
+  const targets = db.flights.filter((f) => !isDone(f) && (force || (staRel(f) > -240 && staRel(f) < 480)));
   if (!targets.length) return;
   adsbBusy = true;
   const nowMs = Date.now();
+  let csBudget = Number(process.env.ADSB_CALLSIGN_MAX || 8); // callsign lookups per cycle (~1 s each)
   try {
-    const { byReg, source, errors } = await adsb.lookup(get, targets.map((f) => f.reg));
+    const { byReg, source, errors } = await adsb.lookup(get, targets.map((f) => f.reg).filter(Boolean));
     for (const f of targets) {
       const prev = f.adsb;
       const ac = byReg.get(adsb.normReg(f.reg));
-      if (!ac) { f.adsb = { at: new Date(nowMs).toISOString(), state: 'not_seen', source, lastSeen: prev?.state && prev.state !== 'not_seen' ? prev : prev?.lastSeen || null }; continue; }
-      const a = adsb.assess(ac, f.flight, nowMs);
+      let a = ac ? adsb.assess(ac, f.flight, nowMs) : { at: new Date(nowMs).toISOString(), state: 'not_seen' };
       a.source = source;
+      // Callsign fallback: registration not seen / busy on another sector -> search the flight's callsign (aircraft swap?)
+      const cs = adsb.icaoCallsign(f.flight);
+      const useful = (x) => ['airborne', 'on_ground_shj'].includes(x.state);
+      if (cs && !useful(a) && csBudget > 0 && staRel(f) > -180 && staRel(f) < 480) {
+        csBudget--;
+        try {
+          const hit = await adsb.lookupCallsign(get, cs);
+          if (hit?.ac && adsb.normReg(hit.ac.r) !== adsb.normReg(f.reg)) {
+            const b = adsb.assess(hit.ac, f.flight, nowMs);
+            if (useful(b) || b.state === 'on_ground_elsewhere') {
+              b.source = hit.source + ' (callsign)';
+              b.swap = { planned: f.reg || null, actual: hit.ac.r || hit.ac.hex, plannedState: a.state, plannedCallsign: a.callsign || '' };
+              a = b;
+            }
+          }
+        } catch (e) { errors.push(`callsign ${cs}: ${e.message}`); }
+      }
       const wasAirborneOurs = prev?.state === 'airborne' || prev?.wasAirborneOurs;
       a.wasAirborneOurs = !!(wasAirborneOurs || a.state === 'airborne');
-      if (a.state === 'on_ground_shj' && (a.matchesFlight === true || wasAirborneOurs)) {
+      if (a.state === 'on_ground_shj' && (a.matchesFlight === true || (wasAirborneOurs && !a.swap))) {
         a.landed = true;
         a.landedAt = a.at;
         a.ata = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs));

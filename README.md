@@ -67,7 +67,13 @@ for flights with an STA between 4 hours ago and 8 hours ahead.
 - **Live ETA · ADS-B**: the aircraft is airborne on *this* flight (callsign check, e.g. ABY817 = G9 817) and heading to SHJ;
   ETA = distance to SHJ ÷ ground speed + 7 min for descent/approach.
 - **Arrived · ADS-B**: seen airborne on this flight, then on the ground at SHJ.
-- Other states are shown as a 📡 line: not departed, flying another sector, not seen.
+- Other states are shown in the 📡 Radar panel: not departed, flying another sector, not seen.
+- **Callsign fallback / aircraft swaps:** if the registration isn't seen or is flying another sector, the server also
+  searches the flight's callsign (G9 817 → ABY817). If it's on a different aircraft, the card shows "⚠ Aircraft swap?"
+  with the actual registration. Up to `ADSB_CALLSIGN_MAX` (default 8) callsign lookups per cycle.
+
+Each flight shows both sources side by side: **🏢 SHJ Airport page** and **📡 Radar (ADS-B)**, each with its own time
+and difference from STA; the one marked *USED ABOVE* drives the main ETA (the airport page wins when it has a time).
 - The airport's own ETA/arrival is always preferred when it has one.
 - Coverage depends on volunteer receivers; these services are free for non-commercial use, about 1 request/second.
 
