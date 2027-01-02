@@ -5,6 +5,7 @@ const path = require('path');
 const { parseLines } = require('./lib/parse');
 const { fetchArrivals, matchFlight, diagnose, get, SOURCE_URL } = require('./lib/scraper');
 const adsb = require('./lib/adsb');
+const watch = require('./lib/watch');
 
 const PORT = Number(process.env.PORT || 3000);
 const PIN = String(process.env.DASHBOARD_PIN || '');
@@ -23,7 +24,7 @@ if (!/^\d{4,8}$/.test(PIN)) {
 
 // ---------- storage ----------
 fs.mkdirSync(DATA_DIR, { recursive: true });
-let db = { flights: [], lastPoll: null, lastAdsb: null };
+let db = { flights: [], lastPoll: null, lastAdsb: null, watch: {} };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch {}
 function save() {
   const tmp = DATA_FILE + '.tmp';
@@ -162,6 +163,18 @@ function applyRadar(f, ac, source, cs, nowMs) {
   }
 }
 setInterval(() => pollAdsb(), ADSB_MINUTES * 60e3);
+
+// ---------- airline watch (Airblue arrivals + departures), always on ----------
+let watchBusy = false;
+async function runWatch() {
+  if (watchBusy) return;
+  watchBusy = true;
+  try { db.watch = db.watch || {}; await watch.run(db.watch); }
+  catch (e) { console.error('watch failed:', e.message); }
+  finally { watchBusy = false; save(); }
+}
+setInterval(runWatch, POLL_MINUTES * 60e3);
+setTimeout(runWatch, 15000);
 setTimeout(() => pollAdsb(), 8000);
 setTimeout(() => poll(), 3000);
 
@@ -197,7 +210,7 @@ app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 app.use('/api', (req, res, next) => (validToken(getCookie(req, 'sess')) ? next() : res.status(401).json({ error: 'auth' })));
 
-const state = () => ({ flights: db.flights, lastPoll: db.lastPoll, lastAdsb: db.lastAdsb, adsbMinutes: ADSB_ENABLED ? ADSB_MINUTES : 0, pollMinutes: POLL_MINUTES, source: SOURCE_URL, polling });
+const state = () => ({ watch: watch.view(db.watch || {}), flights: db.flights, lastPoll: db.lastPoll, lastAdsb: db.lastAdsb, adsbMinutes: ADSB_ENABLED ? ADSB_MINUTES : 0, pollMinutes: POLL_MINUTES, source: SOURCE_URL, polling });
 
 app.get('/api/state', (req, res) => res.json(state()));
 
@@ -243,7 +256,7 @@ app.get('/api/diagnose', async (req, res) => {
 app.post('/api/refresh', async (req, res) => {
   if (Date.now() - lastManual < 30e3) return res.status(429).json({ error: 'Please wait 30 seconds between manual refreshes.' });
   lastManual = Date.now();
-  await Promise.all([poll(true), pollAdsb()]);
+  await Promise.all([poll(true), pollAdsb(), runWatch()]);
   res.json(state());
 });
 

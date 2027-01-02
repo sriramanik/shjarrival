@@ -79,6 +79,17 @@ Each flight shows both sources side by side: **🏢 SHJ Airport arrivals page** 
 own time and difference from STA; the one marked *USED ABOVE* drives the main ETA (the airport page wins when it has a
 fresh time).
 
+## Airblue tab (arrivals + departures)
+
+A second tab lists every **Airblue (PA)** arrival into and departure out of SHJ for **today and tomorrow** (UAE dates),
+read from the SHJ Airport arrivals and departures pages: date, flight, from/to, STA/STD, ETA/ETD, ATA/ATD, status and
+the difference from schedule. Times past midnight are marked +1.
+
+- Runs on the server every `POLL_MINUTES` (5), whether or not anyone has the dashboard open.
+- If the airport site doesn't load, the last data is kept (with "showing data from …") and it tries again next run.
+- At UAE midnight yesterday's flights are deleted and the site's new Tomorrow tab (the day after) is collected.
+- `WATCH_PREFIXES` (default `PA`) and `WATCH_NAME` (default `Airblue`) choose the airline; `DEPARTURES_URL` overrides the page.
+
 ## Notes
 
 - The page is read on the server. If Sharjah Airport changes its page layout, the top bar shows "Last check failed" or "Today tab not found". The scraping code is in `lib/scraper.js`.

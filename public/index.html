@@ -197,6 +197,20 @@ a.lflt{text-decoration:none}
 .sn a,.thlink,.legend a{color:inherit;text-decoration:none;border-bottom:1px dotted currentColor}
 .sn a:hover,.thlink:hover,.legend a:hover{color:var(--text)}
 
+.maintabs{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.maintabs button{border:0;background:none;padding:10px 14px;font-size:15px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px}
+.maintabs button.on{color:var(--text);border-bottom-color:var(--accent)}
+.wstatus{display:flex;flex-direction:column;gap:3px;font-size:13px;margin-bottom:6px}
+.wok{color:var(--arr)}.wbad{color:var(--bad)}
+.wtab .wday td{background:var(--panel2);font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--text);border-left:0!important}
+.wtab .wnone{color:var(--muted);font-size:13px;white-space:normal;border-left:0!important}
+.wtab .wt{font-size:16px;font-weight:700}
+.wtab .we{color:var(--est)}.wtab .wa{color:var(--arr)}
+.wtab sup{font-size:10px;color:var(--sch)}
+.wtab tr.wgone{opacity:.5}
+.sect a{color:var(--c-sec);text-transform:none;letter-spacing:0}
+@media (max-width:700px){.wtab td:first-child,.wtab th:first-child{display:none}.wtab .wday td,.wtab .wnone{display:table-cell}.maintabs button{font-size:13px;padding:8px 10px}}
+
 .empty{text-align:center;padding:60px 20px;color:var(--muted);border:1px dashed var(--line);border-radius:16px}
 .empty h2{color:var(--text);font-size:18px;margin:0 0 6px}
 
@@ -244,6 +258,8 @@ a.lflt{text-decoration:none}
   </header>
   <main>
     <div class="errbanner hidden" id="errbanner"><div><b>Can't read the Sharjah Airport page.</b> <span id="errtext"></span></div><button class="btn small" id="diagBtn">Diagnose</button></div>
+    <div class="maintabs" id="mainTabs"><button data-t="tracked">✈ Tracked flights</button><button data-t="watch" id="watchTabBtn">Airblue (PA) · SHJ arrivals &amp; departures</button></div>
+    <div id="trackedPane">
     <div class="chips" id="chips"></div>
     <div class="tools" id="tools">
       <div class="seg" id="viewSeg"><button data-v="cards">▦ Cards</button><button data-v="list">☰ List</button></div>
@@ -253,6 +269,8 @@ a.lflt{text-decoration:none}
     </div>
     <div class="legend" id="legend"><span><b style="background:var(--c-reg)"></b>A/C reg</span><span><b style="background:var(--c-sec)"></b>Sector</span><span><b style="background:var(--c-flt)"></b>Flight no.</span><span>🏢 <a href="https://www.sharjahairport.ae/en/traveller/flight-information/passenger-arrivals/" target="_blank" rel="noopener">SHJ Airport arrivals page</a></span><span>📡 Radar (free ADS-B, tracked by flight no.)</span><span><b class="mono" style="width:auto;height:auto;background:none;color:var(--arr)">✓</b> reg verified on radar · <span class="mono">OLD/NEW</span> = reg changed</span><span><b style="background:var(--text)"></b>= source used for ETA</span></div>
     <div id="list"></div>
+    </div>
+    <div id="watchPane" class="hidden"></div>
     <div class="refresh" id="refreshNote"></div>
   </main>
 </section>
@@ -464,6 +482,7 @@ const kindOf = (st) => (['arrived', 'estimated', 'scheduled'].includes(st) ? st 
 
 // ---------- render ----------
 function render() {
+  if (mainTab === 'watch' && S.watch) renderWatch();
   const q = $('#search').value.trim().toUpperCase().replace(/\s+/g, '');
   const rows = S.flights.map(f => ({ f, v: view(f) }));
   const counts = { all: rows.length, estimated: 0, scheduled: 0, arrived: 0, not_found: 0 };
@@ -575,6 +594,74 @@ function render() {
   firstLoad = false;
 }
 
+// ---------- Airblue watch tab ----------
+let mainTab = (() => { try { return localStorage.getItem('shjTab') || 'tracked'; } catch { return 'tracked'; } })();
+function setTab(t) {
+  mainTab = t; try { localStorage.setItem('shjTab', t); } catch {}
+  document.querySelectorAll('#mainTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#trackedPane').classList.toggle('hidden', t !== 'tracked');
+  $('#watchPane').classList.toggle('hidden', t !== 'watch');
+  if (t === 'watch') renderWatch();
+}
+const fmtDate = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+function wTimes(r) {
+  // returns {sched, est, act} with +1 / −1 day marks when a time falls on another date
+  const mark = r.timeDate && r.timeDate !== r.date ? (r.timeDate > r.date ? ' <sup>+1</sup>' : ' <sup>−1</sup>') : '';
+  const t = r.time ? r.time + mark : '';
+  return {
+    sched: r.sched || '—',
+    est: ['estimated'].includes(r.status) ? t : '',
+    act: ['arrived', 'departed'].includes(r.status) ? t : '',
+  };
+}
+function wDelta(r) {
+  if (!r.time || !r.sched || !['estimated', 'arrived', 'departed'].includes(r.status)) return '';
+  let d = toMin(r.time) - toMin(r.sched);
+  if (r.timeDate > r.date) d += 1440; else if (r.timeDate < r.date) d -= 1440;
+  if (Math.abs(d) <= 5) return '<span class="lpill ok mono">ON TIME</span>';
+  return d > 0 ? `<span class="lpill ${d > 15 ? 'late big-late' : 'late'} mono">+${dur(d)} LATE</span>` : `<span class="lpill early mono">${dur(d)} EARLY</span>`;
+}
+const wKind = (st) => ({ arrived: 'arrived', departed: 'arrived', estimated: 'estimated', scheduled: 'scheduled', boarding: 'estimated', cancelled: 'cancelled', diverted: 'cancelled' }[st] || 'other');
+function wTable(list, dir, W) {
+  const arr = dir === 'arr';
+  const head = `<tr><th>Date</th><th>Flight</th><th>${arr ? 'From' : 'To'}</th><th>${arr ? 'STA' : 'STD'}</th><th>${arr ? 'ETA' : 'ETD'}</th><th>${arr ? 'ATA' : 'ATD'}</th><th>Status</th><th>vs sched</th></tr>`;
+  const groups = [W.today, W.tomorrow].map(d => ({ d, rows: list.filter(r => r.date === d) }));
+  let body = '';
+  for (const g of groups) {
+    body += `<tr class="wday"><td colspan="8">${g.d === W.today ? 'Today' : 'Tomorrow'} · ${fmtDate(g.d)}</td></tr>`;
+    if (!g.rows.length) { body += `<tr><td colspan="8" class="wnone">No ${W.name} ${arr ? 'arrivals' : 'departures'} listed for ${fmtDate(g.d)} on the SHJ ${arr ? 'arrivals' : 'departures'} page${W.runs[dir]?.ok ? '' : ' (page not reachable right now)'}.</td></tr>`; continue; }
+    for (const r of g.rows) {
+      const t = wTimes(r);
+      body += `<tr class="s-${wKind(r.status)} ${r.gone ? 'wgone' : ''}">
+        <td class="mono">${fmtDate(r.date)}</td>
+        <td><b class="lflt mono">${r.flight.replace(/^([A-Z0-9]{2})/, '$1 ')}</b></td>
+        <td><span class="lsec">${r.station || ''}</span></td>
+        <td class="mono dim wt">${t.sched}</td>
+        <td class="mono wt we">${t.est || '—'}</td>
+        <td class="mono wt wa">${t.act || '—'}</td>
+        <td><span class="badge">${r.statusText || ''}</span>${r.gone ? ' <span class="hint">no longer on page</span>' : ''}${r.prevStatus ? `<div class="hint">was: ${r.prevStatus}</div>` : ''}</td>
+        <td>${wDelta(r)}</td>
+      </tr>`;
+    }
+  }
+  return `<div class="tbl"><table class="ltab wtab"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+}
+function wRun(W, dir, label) {
+  const r = W.runs[dir], lastOk = W.runs[dir + 'LastOk'];
+  if (!r) return `<span class="hint">${label}: waiting for first check…</span>`;
+  if (r.ok) return `<span class="wok">● ${label} checked ${ago(r.at)}</span>`;
+  return `<span class="wbad">● ${label} not reachable (${r.error}) — showing data from ${lastOk ? ago(lastOk) : 'never'}, retrying every ${S.pollMinutes} min</span>`;
+}
+function renderWatch() {
+  const W = S.watch; if (!W) { $('#watchPane').innerHTML = '<div class="empty">Loading…</div>'; return; }
+  $('#watchTabBtn').textContent = `${W.name} (${W.prefixes.join('/')}) · SHJ arrivals & departures`;
+  $('#watchPane').innerHTML = `
+    <div class="wstatus">${wRun(W, 'arr', 'Arrivals page')} ${wRun(W, 'dep', 'Departures page')}<span class="hint">Runs on the server every ${S.pollMinutes} min, even when nobody has this page open. Shows today and tomorrow (UAE); yesterday is removed at midnight.</span></div>
+    <div class="sect">🛬 ${W.name} arrivals into SHJ · <a href="${W.urls.arrivals}" target="_blank" rel="noopener">SHJ Airport arrivals page ↗</a></div>
+    ${wTable(W.arrivals, 'arr', W)}
+    <div class="sect">🛫 ${W.name} departures from SHJ · <a href="${W.urls.departures}" target="_blank" rel="noopener">SHJ Airport departures page ↗</a></div>
+    ${wTable(W.departures, 'dep', W)}`;
+}
 function renderPoll() {
   const p = S.lastPoll, el = $('#poll');
   el.className = 'poll';
@@ -589,7 +676,7 @@ function renderPoll() {
 }
 
 async function load() {
-  try { S = await api('/api/state'); lastRefresh = Date.now(); scheduleNext(); render(); renderPoll(); tickRefresh(); } catch (e) { nextRefresh = Date.now() + 30e3; }
+  try { S = await api('/api/state'); lastRefresh = Date.now(); scheduleNext(); render(); renderPoll(); if (mainTab === 'watch') renderWatch(); tickRefresh(); } catch (e) { nextRefresh = Date.now() + 30e3; }
 }
 
 // ---------- paste ----------
@@ -628,6 +715,8 @@ $('#savePaste').onclick = async () => {
 $('#chips').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
 $('#search').oninput = render;
 function setView(v) { viewMode = v; try { localStorage.setItem('shjView', v); } catch {} document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); render(); }
+$('#mainTabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) setTab(b.dataset.t); };
+setTab(mainTab);
 $('#viewSeg').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) setView(b.dataset.v); };
 document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === viewMode));
 $('#list').onclick = async (e) => {
