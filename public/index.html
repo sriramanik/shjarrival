@@ -184,15 +184,19 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .swi{color:var(--sch);font-weight:700}
 @media (max-width:700px){.ltab .lsrc .lx{display:none}.ltab .lsrc .lt{font-size:14px}}
 
-.swapped{text-decoration:line-through;text-decoration-thickness:2px;opacity:.7}
-.swapTo{font-size:20px;font-weight:800;color:var(--sch);border:1px dashed var(--sch);border-radius:8px;padding:1px 8px}
-.swapTo.small{font-size:13px;display:inline-block;margin-top:2px;padding:0 5px}
 .pill.warn,.lpill.warn{background:var(--sch-bg);color:var(--sch);border:1px solid rgba(227,161,59,.55)}
 .card.alert-warn{box-shadow:0 0 0 2px var(--sch),0 0 20px rgba(227,161,59,.2)}
 .links{font-size:12px;color:var(--muted);padding:2px 2px 0}
 .links a{color:var(--c-sec);text-decoration:none}.links a:hover{text-decoration:underline}
 a.lflt{text-decoration:none}
 .badge.warnb{background:var(--sch-bg);color:var(--sch)}
+.vok{color:var(--arr);font-size:.62em;margin-left:5px;vertical-align:super}
+.rold{opacity:.55;text-decoration:line-through;text-decoration-thickness:2px}
+.rslash{margin:0 6px;color:var(--muted)}
+.rnew{color:var(--sch)}
+.sn a,.thlink,.legend a{color:inherit;text-decoration:none;border-bottom:1px dotted currentColor}
+.sn a:hover,.thlink:hover,.legend a:hover{color:var(--text)}
+
 .empty{text-align:center;padding:60px 20px;color:var(--muted);border:1px dashed var(--line);border-radius:16px}
 .empty h2{color:var(--text);font-size:18px;margin:0 0 6px}
 
@@ -247,7 +251,7 @@ a.lflt{text-decoration:none}
       <button class="btn small" id="clearArrived">Clear arrived</button>
       <button class="btn small" id="clearAll">Clear all</button>
     </div>
-    <div class="legend" id="legend"><span><b style="background:var(--c-reg)"></b>A/C reg</span><span><b style="background:var(--c-sec)"></b>Sector</span><span><b style="background:var(--c-flt)"></b>Flight no.</span><span>🏢 SHJ Airport arrivals page</span><span>📡 Radar (free ADS-B)</span><span><b style="background:var(--text)"></b>= source used for ETA</span></div>
+    <div class="legend" id="legend"><span><b style="background:var(--c-reg)"></b>A/C reg</span><span><b style="background:var(--c-sec)"></b>Sector</span><span><b style="background:var(--c-flt)"></b>Flight no.</span><span>🏢 <a href="https://www.sharjahairport.ae/en/traveller/flight-information/passenger-arrivals/" target="_blank" rel="noopener">SHJ Airport arrivals page</a></span><span>📡 Radar (free ADS-B, tracked by flight no.)</span><span><b class="mono" style="width:auto;height:auto;background:none;color:var(--arr)">✓</b> reg verified on radar · <span class="mono">OLD/NEW</span> = reg changed</span><span><b style="background:var(--text)"></b>= source used for ETA</span></div>
     <div id="list"></div>
     <div class="refresh" id="refreshNote"></div>
   </main>
@@ -266,7 +270,7 @@ a.lflt{text-decoration:none}
     <h3>Paste flights</h3>
     <div class="body">
       <textarea id="paste" placeholder="G9549	A6-AOC	KHI/SHJ	05:25	03:55	…&#10;G9663	A6-ARA	FCO/SHJ	05:35	05:35	…"></textarea>
-      <div class="hint">Paste straight from your sheet. Only lines starting with a flight number are read. Sector can be KHI/SHJ or just KHI (read as KHI/SHJ); the first time after it is used as STA. Remark lines are ignored. Re-pasting a flight updates its STA.</div>
+      <div class="hint">Paste straight from your sheet. Only lines starting with a flight number are read. Sector can be KHI/SHJ or just KHI (read as KHI/SHJ); the first time after it is used as STA. Radar tracks by flight number, so a wrong reg is fine. Remark lines are ignored. Re-pasting a flight updates its STA.</div>
       <div class="errs" id="perr"></div>
       <table class="prev hidden" id="prev"><thead><tr><th>A/C Reg</th><th>Sector</th><th>Flight</th><th>STA</th></tr></thead><tbody></tbody></table>
     </div>
@@ -357,8 +361,8 @@ function view(f) {
   const A = f.adsb;
   let src = 'airport';
   let stOut = st;
-  if (st !== 'arrived' && A?.landed) { stOut = 'arrived'; time = A.ata; label = 'Arrived · ADS-B'; src = 'adsb'; }
-  else if (!['arrived', 'estimated', 'cancelled', 'diverted'].includes(st) && A?.state === 'airborne' && A.eta) { stOut = 'estimated'; time = A.eta; label = 'Live ETA · ADS-B'; src = 'adsb'; }
+  if (st !== 'arrived' && A?.landed) { stOut = 'arrived'; time = A.ata; label = 'Arrived · Radar'; src = 'adsb'; }
+  else if (!['arrived', 'estimated', 'cancelled', 'diverted'].includes(st) && A?.state === 'airborne' && A.eta) { stOut = 'estimated'; time = A.eta; label = 'Live ETA · Radar'; src = 'adsb'; }
   const best = time || f.sta;
   const delta = time ? wrap(toMin(time) - toMin(f.sta)) : null;
   const stale = src === 'airport' && !time && L && ['scheduled', 'estimated'].includes(L.status) && airportStale(L);
@@ -404,9 +408,9 @@ function airportInfo(f) {
 }
 function radarInfo(f) {
   if (!S.adsbMinutes) return null;
-  const A = f.adsb, reg = A?.swap?.actual || f.reg || 'aircraft';
+  const A = f.adsb, reg = f.regRadar?.reg || f.reg || 'aircraft';
   const o = { time: null, text: '', sub: [], state: 'none', warn: '' };
-  if (!A) { o.text = f.live?.status === 'arrived' ? 'Not needed — already landed' : f.reg ? 'Waiting for first radar check' : 'No registration — searching by callsign'; return o; }
+  if (!A) { o.text = f.live?.status === 'arrived' ? 'Not needed — already landed' : 'Waiting for first radar check'; return o; }
   const fl = A.alt ? (A.alt >= 10000 ? `FL${Math.round(A.alt / 100)}` : `${A.alt.toLocaleString()} ft`) : '';
   switch (A.state) {
     case 'airborne': o.time = A.eta; o.text = 'Live ETA'; o.state = 'estimated'; o.sub.push(`${A.distNm} nm to SHJ`, fl, A.gs ? `${A.gs} kt` : ''); if (A.stale) o.sub.push(`signal ${Math.round(A.seenPosSec / 60)} min old`); break;
@@ -418,13 +422,26 @@ function radarInfo(f) {
     default: o.text = 'Not seen on radar';
   }
   if (A.callsign && A.state !== 'other_flight') o.sub.unshift(A.callsign);
-  if (A.swap) o.warn = `Aircraft swap? Flight found on ${A.swap.actual}${A.swap.planned ? `, sheet says ${A.swap.planned}` : ''}`;
-  o.sub.push(`${(A.source || '').replace(' (callsign)', ' · by callsign')} · ${ago(A.at)}`);
+  if (A.reg && !['not_seen', 'other_flight'].includes(A.state)) o.sub.push(`operated by ${A.reg}`);
+  const R = f.regRadar;
+  if (R && !R.same) o.warn = `Registration change: ${A.callsign || R.callsign} verified on ${R.reg}${f.reg ? ` (sheet says ${f.reg})` : ''}`;
+  if (A.state === 'not_seen') o.text = `${A.callsign || f.display} not seen on radar`;
+  o.sub.push(`${A.source || ''} · ${ago(A.at)}`);
   o.sub = o.sub.filter(Boolean);
   return o;
 }
+// Registration: sheet value, plus the aircraft the radar actually saw flying this flight number
+function regHtml(f, big) {
+  const R = f.regRadar, cls = big ? 'regBig' : 'lreg';
+  const tip = R ? `Verified on ${R.source} ${ago(R.at)}: ${R.callsign} operated by ${R.reg}` : '';
+  if (!f.reg && !R) return `<span class="${cls} mono">—</span>`;
+  if (!R) return `<span class="${cls} mono">${f.reg}</span>`;
+  if (R.same) return `<span class="${cls} mono" title="${tip}">${f.reg}<span class="vok">✓</span></span>`;
+  return `<span class="${cls} mono" title="${tip}">${f.reg ? `<span class="rold">${f.reg}</span><span class="rslash">/</span>` : ''}<span class="rnew">${R.reg}</span><span class="vok">✓</span></span>`;
+}
+const SHJ_URL = 'https://www.sharjahairport.ae/en/traveller/flight-information/passenger-arrivals/';
 function trackLinks(f) {
-  const fl = f.flight.toLowerCase(), reg = (f.adsb?.swap?.actual || f.reg || '').toLowerCase();
+  const fl = f.flight.toLowerCase(), reg = (f.regRadar?.reg || f.reg || '').toLowerCase();
   const l = [`<a href="https://www.flightradar24.com/data/flights/${fl}" target="_blank" rel="noopener">FR24 flight</a>`];
   if (reg) l.push(`<a href="https://www.flightradar24.com/data/aircraft/${reg}" target="_blank" rel="noopener">FR24 ${reg.toUpperCase()}</a>`);
   if (f.adsb?.hex) l.push(`<a href="https://globe.airplanes.live/?icao=${f.adsb.hex}" target="_blank" rel="noopener">airplanes.live map</a>`);
@@ -433,7 +450,7 @@ function trackLinks(f) {
 function srcRow(kind, info, used, sta) {
   if (!info) return '';
   const icon = kind === 'airport' ? '🏢' : '📡';
-  const name = kind === 'airport' ? 'SHJ Airport page' : 'Radar (ADS-B)';
+  const name = kind === 'airport' ? `<a href="${S.source || SHJ_URL}" target="_blank" rel="noopener">SHJ Airport arrivals page ↗</a>` : 'Radar (ADS-B) · by flight no.';
   const d = info.time && !['none', 'stale'].includes(info.state) ? `<span class="sd ${dcls(info.time, sta)}">${dtxt(info.time, sta)}</span>` : '';
   return `<div class="src ${used ? 'used' : ''} st-${info.state}">
     <div class="sh"><span class="si">${icon}</span><span class="sn">${name}</span>${used ? '<span class="su">USED ABOVE</span>' : ''}</div>
@@ -490,7 +507,7 @@ function render() {
     else { pill = `${dur(v.delta)} EARLY`; pc = v.delta < -15 ? 'early big-early' : 'early'; if (v.delta < -15 && v.st !== 'arrived') cardCls = 'alert-early'; }
     return `<div class="card s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${cardCls} ${flash}">
       <button class="del" title="Remove" data-del="${f.id}">×</button>
-      <div class="top">${f.reg ? `<span class="regBig mono ${f.adsb?.swap ? 'swapped' : ''}">${f.reg}</span>` : ''}${f.adsb?.swap ? `<span class="swapTo mono" title="Radar found this flight on ${f.adsb.swap.actual}">⚠ ${f.adsb.swap.actual}?</span>` : ''}${f.from && f.to ? `<span class="secBig mono">${f.from}<i>→</i>${f.to}</span>` : (route ? `<span class="secBig">${route}</span>` : '')}<span class="fltBig mono">${f.display}</span></div>
+      <div class="top">${regHtml(f, true)}${f.from && f.to ? `<span class="secBig mono">${f.from}<i>→</i>${f.to}</span>` : (route ? `<span class="secBig">${route}</span>` : '')}<span class="fltBig mono">${f.display}</span></div>
       <div class="main"><span class="badge ${v.src === 'adsb' ? 'live' : v.stale ? 'warnb' : ''}">${v.label}</span><div class="cd ${r < -1 && !['arrived','cancelled','diverted'].includes(v.st) ? 'over' : ''}">${cd}</div></div>
       <div class="cmp">
         <div class="cbox sta"><div class="cl">STA</div><div class="cv mono">${f.sta}</div></div>
@@ -522,13 +539,13 @@ function render() {
     const short = { arrived: 'Arrived', estimated: 'Estimated', scheduled: 'Scheduled', cancelled: 'Cancelled', diverted: 'Diverted', not_found: 'Not found', pending: S.lastPoll && !S.lastPoll.ok ? 'No data' : 'Checking…' }[v.st] || v.st;
     const flash = !firstLoad && prevStatus[f.id] && prevStatus[f.id] !== L.statusText ? 'flash' : '';
     return `<tr class="s-${kindOf(v.st) === 'not_found' ? 'other' : v.st} ${flash}">
-      <td title="${(L.note || '').replace(/"/g, '')}"><span class="lreg mono ${f.adsb?.swap ? 'swapped' : ''}">${f.reg || '—'}</span>${f.adsb?.swap ? `<div class="swapTo mono small">⚠ ${f.adsb.swap.actual}?</div>` : ''}${L.note ? ' <span class="hint">ⓘ</span>' : ''}<div class="lsub show-s mono"><span class="lsec">${f.from && f.to ? `${f.from}→${f.to}` : ''}</span> <span class="lflt">${f.display}</span></div></td>
+      <td title="${(L.note || '').replace(/"/g, '')}">${regHtml(f, false)}${L.note ? ' <span class="hint">ⓘ</span>' : ''}<div class="lsub show-s mono"><span class="lsec">${f.from && f.to ? `${f.from}→${f.to}` : ''}</span> <span class="lflt">${f.display}</span></div></td>
       <td class="hide-s"><span class="lsec mono">${f.from && f.to ? `${f.from} → ${f.to}` : (L.origin || '')}</span></td>
       <td class="hide-s"><a class="lflt mono" href="https://www.flightradar24.com/data/flights/${f.flight.toLowerCase()}" target="_blank" rel="noopener" title="Open in Flightradar24">${f.display} ↗</a></td>
       <td class="hide-s"><span class="badge ${v.src === 'adsb' ? 'live' : v.stale ? 'warnb' : ''}">${v.src === 'adsb' ? (v.st === 'arrived' ? 'Arrived · ADS-B' : 'Live ETA') : v.stale ? 'Not updated' : short}</span></td>
       <td class="mono dim">${f.sta}</td>
       <td class="lsrc ${v.src === 'airport' && v.time ? 'used' : ''} st-${ai.state}"><span class="mono lt">${ai.time || '--:--'}</span><div class="lx">${ai.text}</div></td>
-      ${ri ? `<td class="lsrc ${v.src === 'adsb' ? 'used' : ''} st-${ri.state}"><span class="mono lt">${ri.time || '--:--'}</span><div class="lx">${ri.state === 'estimated' && f.adsb?.distNm != null ? `${f.adsb.distNm} nm · ${ri.text}` : ri.text}${ri.warn ? ' <span class="swi" title="' + ri.warn.replace(/"/g, '') + '">⚠ swap</span>' : ''}</div></td>` : ''}
+      ${ri ? `<td class="lsrc ${v.src === 'adsb' ? 'used' : ''} st-${ri.state}"><span class="mono lt">${ri.time || '--:--'}</span><div class="lx">${ri.state === 'estimated' && f.adsb?.distNm != null ? `${f.adsb.distNm} nm · ${ri.text}` : ri.text}${ri.warn ? ' <span class="swi" title="' + ri.warn.replace(/"/g, '') + '">⚠ reg change</span>' : ''}</div></td>` : ''}
       <td><span class="lpill ${pc} mono">${pill}</span></td>
       <td class="cdc">${cd}</td>
       <td class="hide-s"><button class="del" title="Remove" data-del="${f.id}">×</button></td>
@@ -540,7 +557,7 @@ function render() {
   const next = ordered.filter(r => !past.includes(r));
   if (viewMode === 'list') {
     const now5 = uaeNow().txt.slice(0, 5);
-    html = `<div class="tbl"><table class="ltab"><thead><tr><th>A/C Reg</th><th class="hide-s">Sector</th><th class="hide-s">Flight</th><th class="hide-s">Status</th><th>STA</th><th>🏢 SHJ Airport</th>${S.adsbMinutes ? '<th>📡 Radar</th>' : ''}<th>vs STA</th><th>Lands</th><th class="hide-s"></th></tr></thead><tbody>
+    html = `<div class="tbl"><table class="ltab"><thead><tr><th>A/C Reg</th><th class="hide-s">Sector</th><th class="hide-s">Flight</th><th class="hide-s">Status</th><th>STA</th><th><a class="thlink" href="${S.source || SHJ_URL}" target="_blank" rel="noopener">🏢 SHJ Airport arrivals ↗</a></th>${S.adsbMinutes ? '<th>📡 Radar</th>' : ''}<th>vs STA</th><th>Lands</th><th class="hide-s"></th></tr></thead><tbody>
       ${past.map(row).join('')}
       ${past.length && next.length ? `<tr class="nowrow"><td colspan="10"><span class="mono">NOW ${now5}</span></td></tr>` : ''}
       ${next.map(row).join('')}

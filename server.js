@@ -95,51 +95,71 @@ let adsbBusy = false;
 const staRel = (f) => { let d = Number(f.sta.slice(0, 2)) * 60 + Number(f.sta.slice(3)) - uaeNowMin(); if (d > 720) d -= 1440; if (d < -720) d += 1440; return d; };
 async function pollAdsb(force = false) {
   if (!ADSB_ENABLED || adsbBusy) return;
-  // only flights still to land, with a registration, STA from 4 h ago to 8 h ahead
-  const targets = db.flights.filter((f) => !isDone(f) && (force || (staRel(f) > -240 && staRel(f) < 480)));
+  // flights still to land, STA from 4 h ago to 10 h ahead
+  const targets = db.flights.filter((f) => !isDone(f) && (force || (staRel(f) > -240 && staRel(f) < 600)));
   if (!targets.length) return;
   adsbBusy = true;
   const nowMs = Date.now();
-  let csBudget = Number(process.env.ADSB_CALLSIGN_MAX || 8); // callsign lookups per cycle (~1 s each)
+  const at = new Date(nowMs).toISOString();
+  const errors = [];
+  let csBudget = Number(process.env.ADSB_CALLSIGN_MAX || 20); // single callsign lookups per cycle (~1 s each)
+  let nearSource = null, seen = 0;
   try {
-    const { byReg, source, errors } = await adsb.lookup(get, targets.map((f) => f.reg).filter(Boolean));
+    // 1) everything within 250 nm of SHJ, one request
+    let near = new Map();
+    try { const r = await adsb.lookupNearShj(get); near = r.byCs; nearSource = r.source; errors.push(...r.errors); }
+    catch (e) { errors.push(`near SHJ: ${e.message}`); }
+
+    // flights are tracked by FLIGHT NUMBER (ICAO callsign), not by registration
+    const noCs = [];
     for (const f of targets) {
-      const prev = f.adsb;
-      const ac = byReg.get(adsb.normReg(f.reg));
-      let a = ac ? adsb.assess(ac, f.flight, nowMs) : { at: new Date(nowMs).toISOString(), state: 'not_seen' };
-      a.source = source;
-      // Callsign fallback: registration not seen / busy on another sector -> search the flight's callsign (aircraft swap?)
       const cs = adsb.icaoCallsign(f.flight);
-      const useful = (x) => ['airborne', 'on_ground_shj'].includes(x.state);
-      if (cs && !useful(a) && csBudget > 0 && staRel(f) > -180 && staRel(f) < 480) {
+      if (!cs) { noCs.push(f); continue; }
+      let ac = near.get(cs), source = nearSource;
+      // 2) not near SHJ: look the callsign up directly (farther away, or on ground at origin)
+      if (!ac && csBudget > 0 && (force || staRel(f) < 480)) {
         csBudget--;
-        try {
-          const hit = await adsb.lookupCallsign(get, cs);
-          if (hit?.ac && adsb.normReg(hit.ac.r) !== adsb.normReg(f.reg)) {
-            const b = adsb.assess(hit.ac, f.flight, nowMs);
-            if (useful(b) || b.state === 'on_ground_elsewhere') {
-              b.source = hit.source + ' (callsign)';
-              b.swap = { planned: f.reg || null, actual: hit.ac.r || hit.ac.hex, plannedState: a.state, plannedCallsign: a.callsign || '' };
-              a = b;
-            }
-          }
-        } catch (e) { errors.push(`callsign ${cs}: ${e.message}`); }
+        try { const hit = await adsb.lookupCallsign(get, cs); if (hit?.ac) { ac = hit.ac; source = hit.source; } }
+        catch (e) { errors.push(`callsign ${cs}: ${e.message}`); }
       }
-      const wasAirborneOurs = prev?.state === 'airborne' || prev?.wasAirborneOurs;
-      a.wasAirborneOurs = !!(wasAirborneOurs || a.state === 'airborne');
-      if (a.state === 'on_ground_shj' && (a.matchesFlight === true || (wasAirborneOurs && !a.swap))) {
-        a.landed = true;
-        a.landedAt = a.at;
-        a.ata = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs));
-      }
-      f.adsb = a;
+      applyRadar(f, ac, source, cs, nowMs);
+      if (ac) seen++;
     }
-    db.lastAdsb = { at: new Date(nowMs).toISOString(), ok: true, source, checked: targets.length, seen: byReg.size, warnings: errors };
-    console.log(`adsb ok via ${source}: ${byReg.size}/${targets.length} aircraft seen`);
+    // 3) fallback for airlines without a known ICAO prefix: by registration
+    if (noCs.some((f) => f.reg)) {
+      try {
+        const { byReg, source } = await adsb.lookup(get, noCs.map((f) => f.reg).filter(Boolean));
+        for (const f of noCs) { const ac = byReg.get(adsb.normReg(f.reg)); applyRadar(f, ac, source + ' (by reg)', null, nowMs); if (ac) seen++; }
+      } catch (e) { errors.push(`registration fallback: ${e.message}`); }
+    }
+    db.lastAdsb = { at, ok: true, source: nearSource || 'callsign lookups', checked: targets.length, seen, warnings: errors };
+    console.log(`radar ok: ${seen}/${targets.length} flights seen${errors.length ? ' · ' + errors.join(' | ') : ''}`);
   } catch (e) {
-    db.lastAdsb = { at: new Date(nowMs).toISOString(), ok: false, error: String(e.message || e) };
-    console.error('adsb failed:', e.message);
+    db.lastAdsb = { at, ok: false, error: String(e.message || e) };
+    console.error('radar failed:', e.message);
   } finally { adsbBusy = false; save(); }
+}
+
+// Store what the radar says about a flight; record which aircraft is actually operating it.
+function applyRadar(f, ac, source, cs, nowMs) {
+  const prev = f.adsb;
+  const at = new Date(nowMs).toISOString();
+  if (!ac) { f.adsb = { at, state: 'not_seen', source, callsign: cs || '', wasAirborneOurs: !!prev?.wasAirborneOurs }; return; }
+  const a = adsb.assess(ac, f.flight, nowMs);
+  a.source = source;
+  a.reg = ac.r || '';
+  const wasAirborneOurs = prev?.state === 'airborne' || prev?.wasAirborneOurs;
+  a.wasAirborneOurs = !!(wasAirborneOurs || a.state === 'airborne');
+  if (a.state === 'on_ground_shj' && (wasAirborneOurs || (staRel(f) > -180 && staRel(f) < 90))) {
+    a.landed = true;
+    a.landedAt = at;
+    a.ata = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs));
+  }
+  f.adsb = a;
+  // Verified operating aircraft: the flight's own callsign was seen on this registration
+  if (cs && ac.r && ['airborne', 'on_ground_shj', 'on_ground_elsewhere'].includes(a.state)) {
+    f.regRadar = { reg: String(ac.r).toUpperCase(), same: adsb.normReg(ac.r) === adsb.normReg(f.reg), callsign: cs, source, at };
+  }
 }
 setInterval(() => pollAdsb(), ADSB_MINUTES * 60e3);
 setTimeout(() => pollAdsb(), 8000);
@@ -191,7 +211,7 @@ app.post('/api/flights', async (req, res) => {
     if (ex) {
       const changed = ex.sta !== f.sta;
       Object.assign(ex, f);
-      if (changed && isDone(ex)) { ex.live = null; ex.adsb = null; } // re-track if STA was revised
+      if (changed && isDone(ex)) { ex.live = null; ex.adsb = null; ex.regRadar = null; } // re-track if STA was revised
       updated++;
     } else {
       db.flights.push({ id: crypto.randomUUID(), ...f, addedAt: new Date().toISOString(), live: null });

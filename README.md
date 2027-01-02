@@ -58,24 +58,26 @@ git push -u origin main
 
 Turn on *Auto Deploy* in Coolify if you want a redeploy on every push.
 
-## Live ETA from ADS-B (free, no key)
+## Live ETA from radar (free ADS-B, no key)
 
-For flights that the airport lists as *Scheduled* only, or doesn't list at all, the server looks up the aircraft
-**registration** on free community ADS-B networks (airplanes.live, then adsb.fi / adsb.lol as fallbacks), every 3 minutes,
-for flights with an STA between 4 hours ago and 8 hours ahead.
+The radar tracks each flight by its **flight number**, not the registration (registrations change):
+G9 817 is looked up as its ICAO callsign **ABY817**.
 
-- **Live ETA · ADS-B**: the aircraft is airborne on *this* flight (callsign check, e.g. ABY817 = G9 817) and heading to SHJ;
-  ETA = distance to SHJ ÷ ground speed + 7 min for descent/approach.
-- **Arrived · ADS-B**: seen airborne on this flight, then on the ground at SHJ.
-- Other states are shown in the 📡 Radar panel: not departed, flying another sector, not seen.
-- **Callsign fallback / aircraft swaps:** if the registration isn't seen or is flying another sector, the server also
-  searches the flight's callsign (G9 817 → ABY817). If it's on a different aircraft, the card shows "⚠ Aircraft swap?"
-  with the actual registration. Up to `ADSB_CALLSIGN_MAX` (default 8) callsign lookups per cycle.
+1. One request fetches every aircraft within 250 nm of SHJ (airplanes.live, then adsb.fi / adsb.lol as fallbacks).
+2. Flights not in that set are looked up by callsign one by one (up to `ADSB_CALLSIGN_MAX`, default 20, per cycle).
+3. Only airlines without a known ICAO prefix fall back to the registration.
 
-Each flight shows both sources side by side: **🏢 SHJ Airport page** and **📡 Radar (ADS-B)**, each with its own time
-and difference from STA; the one marked *USED ABOVE* drives the main ETA (the airport page wins when it has a time).
-- The airport's own ETA/arrival is always preferred when it has one.
-- Coverage depends on volunteer receivers; these services are free for non-commercial use, about 1 request/second.
+Every `ADSB_MINUTES` (default 3), for flights with an STA between 4 h ago and 10 h ahead.
+
+- **Live ETA**: airborne on this flight number and heading to SHJ; ETA = distance ÷ ground speed + 7 min approach.
+- **Landed**: seen on the ground at SHJ after being airborne on this flight (or around the STA).
+- **Registration check**: when the radar sees the flight's callsign, it records the aircraft operating it.
+  Same as the sheet → `A6-ARF ✓`. Different → `A6-ARF / A6-ARX ✓` (old struck through, new in orange) plus a note.
+  A registration is only shown as changed once the flight itself has been seen on that aircraft.
+
+Each flight shows both sources side by side: **🏢 SHJ Airport arrivals page** (linked) and **📡 Radar**, each with its
+own time and difference from STA; the one marked *USED ABOVE* drives the main ETA (the airport page wins when it has a
+fresh time).
 
 ## Notes
 
